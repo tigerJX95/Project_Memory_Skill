@@ -1,0 +1,44 @@
+# Project Memory: English guide
+
+## Resume a project without writing
+
+1. Confirm the user-selected library root, which contains `INDEX.md` and `Projects/`, and the exact project ID. Resolve names via canonical links to `Projects/<project-id>/CONTEXT.md` in the index. If ambiguous, ask for the full ID before reading any candidate's documents. Read an unindexed project only when the user specifies its full ID.
+2. Read only `INDEX.md`, `AGENTS.md`, `Global/*.md`, and the selected project's `CONTEXT.md`, `PROGRESS.md` and `TESTING.md`. Read `ROADMAP.md`, `DECISIONS.md` and `ISSUES.md` only if needed. Do not follow symlinks or reparse points, open source links, or read another project's documents without separate permission.
+3. In the handoff, give the project ID, files actually read or missing, the current development and release baselines where known, confirmed facts, open checks and next steps. Include at least one dated fact with its file path. Finding a directory is not a successful handoff. A local archive is not proof of current GitHub state. An offline pass is not a live-device pass.
+
+Prefer the helper when Python is available. If not, do only the scoped manual read above and say the script was not run. If the path boundary or readable files cannot be determined, state what is missing. Never use a text editor to bypass preview, approval, or readback.
+
+## Local commands
+
+Run the script installed with this skill, not a similarly named script in a project. Python 3.10+ is required for commands, with no external packages. Replace `<Python>` with `python3`, `python`, or `py -3` as appropriate, and replace the other placeholders with actual paths and values.
+
+```text
+<Python> "<skill>/scripts/project_memory.py" projects --root "<absolute-library-root>"
+<Python> "<skill>/scripts/project_memory.py" handoff --root "<absolute-library-root>" --project "<full-id>"
+<Python> "<skill>/scripts/project_memory.py" init --root "<absolute-new-library-root>" --project "<id>" --title "<project-title>" --archive-lang en
+<Python> "<skill>/scripts/project_memory.py" record-test --root "<absolute-library-root>" --project "<full-id>" --input "<evidence.json>"
+```
+
+- `projects` reads the index and checks file presence, not document bodies. `handoff --full` includes all six project files. For `project_not_found` or `project_ambiguous`, check the exact ID or library; don't silently switch them.
+- `init` only creates a library in a new or empty directory. It will not overwrite an existing archive. Keep the generated language marker at the top of `INDEX.md`.
+- `--lang en` (default) or `--lang zh-CN` selects the helper's own messages. `init --archive-lang en` (default) or `--archive-lang zh-CN` selects the initial templates and the archive's future test-entry labels. The helper honors that archive setting independently of the chat language.
+- Unmarked existing archives retain the previous Simplified Chinese label default. For a known English archive without a marker, use `record-test --archive-lang en` on both preview and apply. This does not change its index. Never use a locale flag to translate existing records or the user-supplied evidence text. If archive language is uncertain, clarify before previewing a write.
+- The user chooses an accessible local filesystem path. Location on a local drive does not mean the model processes it offline. The skill does not contact GitHub, start a sync, or save a second copy.
+
+## Check library structure without writing
+
+Run `<Python> "<skill>/scripts/project_memory.py" doctor --root "<absolute-library-root>"`. Add `--project "<full-id>"` to inspect the six expected Markdown paths for that exact project. Omit it to check only the library root and index. The command checks path types, links, file-size limits, index encoding, and the archive-language marker. An older index without a marker is supported. It does not read project document bodies or fix anything.
+
+Read the JSON `status` (`ok`, `warnings`, or `errors`) and the relative paths in `findings`. Receiving a report exits successfully even when findings need attention; a command or argument failure exits nonzero. The result is not a test pass or a guarantee about document contents.
+
+## Record verified test evidence
+
+Supply UTF-8 JSON containing exactly seven nonempty single-line strings: `date` (YYYY-MM-DD), `status`, `title`, `version`, `environment`, `source` and `result`. Valid statuses are `offline-passed`, `live-passed`, `pending` and `failed`. Keep credentials, access-bearing links, and unrelated personal data out.
+
+Run `record-test` without apply flags first. Show the exact `entry_markdown` and target path. Only after the user explicitly approves that entry, rerun with the same inputs and `--apply --expect-preview <preview_token>`. Preview again if the target, evidence, or rendered entry changes. The script will append and read back one entry in the selected `TESTING.md`, or leave it unchanged if the same evidence is already recorded. It does not run or validate the cited test or external links.
+
+## Try it first
+
+In a disposable workspace, ask: “Initialize a new English library for the fictional Orbit Notes project (ID `orbit-notes`), read it back in handoff mode, and preview the bundled evidence without writing it.”
+
+Use `assets/examples/orbit-notes-test-en.json` and its source `assets/examples/window-focus-offline.log`. The evidence is synthetic: two offline assertions for `0.3.0-test.2` passed; no live-device interaction was run. The handoff and preview must leave the initialized Markdown files unchanged.

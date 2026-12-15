@@ -1,0 +1,9 @@
+{
+  "date": "2026-01-15",
+  "status": "offline-passed",
+  "title": "切换项目后保留草稿",
+  "version": "0.3.0-test.2",
+  "environment": "Linux 离线样例（虚构项目）",
+  "source": "技能包 assets/examples/window-focus-offline.log（虚构证据）",
+  "result": "模拟项目 A 切换到 B 再返回 A，草稿文本一致，2 项断言通过；未执行实机交互。"
+}

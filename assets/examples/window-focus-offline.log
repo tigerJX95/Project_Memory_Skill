@@ -1,0 +1,9 @@
+fixture=synthetic
+project=orbit-notes
+date=2026-01-15
+version=0.3.0-test.2
+environment=Linux/offline
+assert A_to_B_preserves_A_draft: PASS
+assert return_to_A_restores_original_text: PASS
+offline_assertions=2
+client_device_testing=not_run

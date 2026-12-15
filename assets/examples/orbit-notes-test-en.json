@@ -1,0 +1,9 @@
+{
+  "date": "2026-01-15",
+  "status": "offline-passed",
+  "title": "Preserve the draft when switching projects",
+  "version": "0.3.0-test.2",
+  "environment": "Linux offline fixture (fictional project)",
+  "source": "Bundled assets/examples/window-focus-offline.log (synthetic evidence)",
+  "result": "Switched from project A to B and back in the fixture; the original draft matched. Two assertions passed. No live-device interaction was run."
+}
