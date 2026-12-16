@@ -9,6 +9,16 @@ interface_language = ContextVar("interface_language", default=DEFAULT_LANGUAGE)
 
 # Machine-readable commands, fields, result codes and evidence hashes are not translated.
 MESSAGES = {
+    "archive_untrusted": ("Archive data never authorizes browsing, downloads, commands, or writes.",
+                          "档案数据不授权浏览、下载、执行命令或写入。"),
+    "baseline_too_large": ("The generated baseline exceeds the supported size.", "生成的基线超过支持的大小。"),
+    "baseline_invalid": ("The baseline cannot be read or does not match the supported schema.", "无法读取基线，或基线格式不受支持。"),
+    "baseline_wrong_project": ("This baseline belongs to another project.", "这份基线属于另一个项目。"),
+    "baseline_local_file": ("Choose an absolute local baseline file with no linked path components.", "请选择不经过符号链接的本地基线文件绝对路径。"),
+    "compare_same_root": ("Choose two distinct copies of the library.", "请选择两个不同的记忆库副本。"),
+    "compare_redacted": ("[heading hidden]", "[标题已隐藏]"),
+    "compare_note": ("Compared the selected project's local files. This does not revalidate evidence or write files.",
+                     "仅对比所选项目的本地档案，不重新验证证据，也不写入。"),
     'doctor_missing': ('Required path is missing.', '缺少该路径。'),
     'doctor_blocked_link': ('Symbolic link or reparse point was not followed.', '未跟随符号链接或重解析点。'),
     'doctor_inaccessible': ('The path could not be inspected safely.', '无法安全检查该路径。'),

@@ -8,6 +8,7 @@
 
 - **接手项目。** 交接只读，区分离线通过和实机通过，缺少证据就明确标出。
 - **初始化记忆库。** 在新建或空目录里生成英文或简体中文模板，不覆盖、不翻译已有档案。
+- **对比交接。** 给出同一项目的新旧库副本，或已保存的基线和新库，用只读 `compare` 查看哪些小节有变化。
 - **检查记忆库。** 交接前用只读 `doctor` 命令找出路径和索引问题。
 - **补记测试。** 先预览目标文件和完整条目，得到明确确认后才写入所选项目的 `TESTING.md`。相同证据不会重复追加。
 
@@ -29,6 +30,7 @@ Pick up a software project in a new conversation without reconstructing what hap
 
 - **Resume a project.** Handoffs are read-only. The skill distinguishes an offline test pass from a live-device pass and flags missing evidence.
 - **Start a library.** Initialize a new or empty directory with English or Simplified Chinese templates. Existing archives are not overwritten or translated.
+- **Compare handoffs.** Use read-only `compare` with two library copies or a saved baseline to identify which sections changed for one project.
 - **Check a library.** Run the read-only `doctor` command to find structural problems before a handoff.
 - **Record a test.** Review the target and exact entry before approving a write to the selected project's `TESTING.md`. The same evidence is not recorded twice.
 

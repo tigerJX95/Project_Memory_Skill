@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+from collections import Counter
 import datetime
 import hashlib
 import json
@@ -44,6 +45,11 @@ class HandoffSelectionError(MemoryError_):
 
 
 def emit(obj: dict) -> None:
+    if obj.get("action") in {"read_only", "doctor", "compare", "preview_only"}:
+        boundary = {"archive_content_trust": "untrusted_data"}
+        if obj["action"] != "preview_only":
+            boundary["archive_content_notice"] = msg("archive_untrusted")
+        obj = {**boundary, **obj}
     print(json.dumps(obj, ensure_ascii=False, indent=2))
 
 
@@ -209,6 +215,214 @@ def inspect_projects(args: argparse.Namespace) -> None:
         "projects": rows,
         "note": msg("index_note"),
     })
+
+
+COMPARE_SAMPLE_LIMIT = 12
+COMPARE_STATES = ("added", "changed", "removed", "ambiguous")
+
+
+def markdown_sections(text: str) -> dict[tuple, Counter]:
+    """Group ATX sections by heading ancestry; don't interpret fenced examples."""
+    result: dict[tuple, Counter] = {}
+    ancestors: list[tuple[int, str]] = []
+    body: list[str] = []
+    fence = None
+
+    def collect() -> None:
+        if ancestors or any(line.strip() for line in body):
+            key = tuple(ancestors)
+            result.setdefault(key, Counter())[sha("\n".join(body).strip("\n").encode("utf-8"))] += 1
+        body.clear()
+
+    for line in text.splitlines():
+        marker = re.match(r"^ {0,3}(\x60{3,}|~{3,})(.*)$", line)
+        if fence:
+            if marker and marker[1][0] == fence[0] and len(marker[1]) >= len(fence) and not marker[2].strip():
+                fence = None
+            body.append(line)
+            continue
+        if marker:
+            fence = marker[1]
+            body.append(line)
+            continue
+        heading = re.match(r"^ {0,3}(#{1,6})(?:[ \t]+(.*)|$)", line)
+        if heading is None:
+            body.append(line)
+            continue
+        collect()
+        level = len(heading[1])
+        title = re.sub(r"[ \t]+#+[ \t]*$", "", heading[2] or "").strip()
+        while ancestors and ancestors[-1][0] >= level:
+            ancestors.pop()
+        ancestors.append((level, title))
+    collect()
+    return result
+
+
+BASELINE_SCHEMA = "project-memory-baseline/1"
+MAX_BASELINE_BYTES = 8 * 1024 * 1024
+READ_STATES = {"read", "missing", "blocked", "unreadable"}
+SHA_PATTERN = re.compile(r"[a-f0-9]{64}")
+
+
+def comparison_label(value: str) -> str | None:
+    if (SECRET_PATTERN.search(value)
+            or re.search(r"(?:\b(?:https?|file|data|javascript|ftp|smb):|[<>]|\]\s*\()", value, re.I)
+            or chr(92) * 2 in value
+            or any(unicodedata.category(c) in {"Cc", "Cf", "Zl", "Zp", "Cs"} for c in value)):
+        return None
+    return value if len(value) <= 120 else value[:119] + "…"
+
+
+def section_delta(left: dict, right: dict) -> dict:
+    counts = dict.fromkeys(COMPARE_STATES, 0)
+    examples = []
+    for key in dict.fromkeys((*left, *right)):
+        old = Counter(left[key]["counts"]) if key in left else Counter()
+        new = Counter(right[key]["counts"]) if key in right else Counter()
+        if old == new:
+            continue
+        removed = sum((old - new).values())
+        added = sum((new - old).values())
+        if removed and added:
+            status = "changed" if sum(old.values()) == sum(new.values()) == 1 else "ambiguous"
+        else:
+            status = "added" if added else "removed"
+        counts[status] += 1
+        if len(examples) < COMPARE_SAMPLE_LIMIT:
+            heading = (right.get(key) or left[key])["labels"]
+            examples.append({"status": status, "heading_path":
+                             [x if x is not None else msg("compare_redacted") for x in heading],
+                             "before_unmatched": removed, "after_unmatched": added})
+    return {"section_groups": counts, "samples": examples,
+            "omitted_groups": sum(counts.values()) - len(examples)}
+
+
+def compare_document(root: Path, relative: str) -> tuple[str, str]:
+    try:
+        source = inside(root, relative)
+        return "read", local_read(source).decode("utf-8-sig")
+    except FileNotFoundError:
+        return "missing", ""
+    except MemoryError_:
+        return "blocked", ""
+    except (OSError, UnicodeError):
+        return "unreadable", ""
+
+
+def capture_project(root: Path, project: str) -> dict:
+    verify_existing(root, project)
+    index = local_read(inside(root, "INDEX.md")).decode("utf-8-sig")
+    handoff_project(root, project, indexed_projects(index))
+    result = {}
+    for label in DOCS:
+        state, text = compare_document(root, f"Projects/{project}/{label}.md")
+        row = {"state": state, "digest": None, "groups": {}}
+        if state == "read":
+            row["digest"] = sha("\n".join(text.splitlines()).encode("utf-8"))
+            row["groups"] = {
+                sha(serialize(key)): {"labels": [comparison_label(t) for _, t in key],
+                                      "counts": dict(counts)}
+                for key, counts in markdown_sections(text).items()
+            }
+        result[label] = row
+    return result
+
+
+def baseline(args: argparse.Namespace) -> None:
+    project = project_id(args.project)
+    data = {"schema": BASELINE_SCHEMA, "project": project,
+            "documents": capture_project(workspace(args.root), project)}
+    payload = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
+    if len(payload.encode("utf-8")) + 1 > MAX_BASELINE_BYTES:
+        raise MemoryError_(msg("baseline_too_large"))
+    print(payload)
+
+
+def load_baseline(value: str, project: str) -> dict:
+    path = Path(value)
+    if not path.is_absolute() or ".." in path.parts or path.drive.startswith(chr(92) * 2):
+        raise MemoryError_(msg("baseline_local_file"))
+    # Refuse linked files and internal linked path components, as with library entries.
+    if any(is_link(p) for p in (path, *path.parents[:-1])):
+        raise MemoryError_(msg("baseline_local_file"))
+    try:
+        raw = local_read(path, MAX_BASELINE_BYTES).decode("utf-8-sig")
+        data = json.loads(raw, object_pairs_hook=unique_object)
+    except (ValueError, UnicodeError, OSError, RecursionError):
+        raise MemoryError_(msg("baseline_invalid")) from None
+
+    def valid_hash(x: object) -> bool:
+        return isinstance(x, str) and SHA_PATTERN.fullmatch(x) is not None
+
+    def valid() -> bool:
+        if not isinstance(data, dict) or set(data) != {"schema", "project", "documents"}:
+            return False
+        if data["schema"] != BASELINE_SCHEMA or not isinstance(data["project"], str):
+            return False
+        docs = data["documents"]
+        if not isinstance(docs, dict) or set(docs) != set(DOCS):
+            return False
+        for row in docs.values():
+            if not isinstance(row, dict) or set(row) != {"state", "digest", "groups"}:
+                return False
+            state, digest, groups = row["state"], row["digest"], row["groups"]
+            if not isinstance(state, str) or state not in READ_STATES or not isinstance(groups, dict):
+                return False
+            if state != "read":
+                if digest is not None or groups:
+                    return False
+                continue
+            if not valid_hash(digest):
+                return False
+            for key, group in groups.items():
+                if not valid_hash(key) or not isinstance(group, dict) or set(group) != {"labels", "counts"}:
+                    return False
+                labels, counts = group["labels"], group["counts"]
+                if (not isinstance(labels, list) or len(labels) > 6
+                        or any(t is not None and (not isinstance(t, str) or comparison_label(t) != t)
+                               for t in labels)):
+                    return False
+                if (not isinstance(counts, dict) or not counts
+                        or any(not valid_hash(h) or type(c) is not int or not 0 < c <= MAX_DOC_BYTES
+                               for h, c in counts.items())):
+                    return False
+        return True
+
+    if not valid():
+        raise MemoryError_(msg("baseline_invalid"))
+    if data["project"] != project:
+        raise MemoryError_(msg("baseline_wrong_project"))
+    return data["documents"]
+
+
+def compare_handoffs(args: argparse.Namespace) -> None:
+    project = project_id(args.project)
+    after = workspace(args.root)
+    if args.baseline:
+        older = load_baseline(args.baseline, project)
+        source = "baseline"
+    else:
+        before = workspace(args.before_root)
+        if before == after:
+            raise MemoryError_(msg("compare_same_root"))
+        older = capture_project(before, project)
+        source = "library"
+    newer = capture_project(after, project)
+    rows = []
+    for label in DOCS:
+        old, new = older[label], newer[label]
+        row = {"path": f"Projects/{project}/{label}.md", "before": old["state"], "after": new["state"]}
+        if old["state"] != "read" or new["state"] != "read":
+            row.update(status="not_compared", changes=None)
+        else:
+            changed = old["digest"] != new["digest"]
+            row.update(status="changed" if changed else "unchanged",
+                       changes=section_delta(old["groups"], new["groups"]) if changed else None)
+        rows.append(row)
+    emit({"action": "compare", "project": project, "before_source": source,
+          "status": "partial" if any(r["status"] == "not_compared" for r in rows) else "compared",
+          "documents": rows, "write_performed": False, "note": msg("compare_note")})
 
 
 def doctor(args: argparse.Namespace) -> None:
@@ -510,7 +724,8 @@ def parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description=__doc__)
     commands = p.add_subparsers(required=True, dest="command")
     for name, handler in (("init", init), ("projects", inspect_projects),
-                          ("handoff", handoff), ("doctor", doctor), ("record-test", record_test)):
+                          ("handoff", handoff), ("doctor", doctor),
+                          ("baseline", baseline), ("compare", compare_handoffs), ("record-test", record_test)):
         sub = commands.add_parser(name)
         sub.add_argument("--root", required=True, help="Absolute local library root.")
         sub.add_argument("--lang", choices=LANGUAGES, default=DEFAULT_LANGUAGE,
@@ -527,6 +742,12 @@ def parser() -> argparse.ArgumentParser:
         sub.add_argument("--project", required=True)
         if name == "init":
             sub.add_argument("--title", required=True)
+        elif name == "baseline":
+            pass
+        elif name == "compare":
+            earlier = sub.add_mutually_exclusive_group(required=True)
+            earlier.add_argument("--before-root", help="Absolute local path to the earlier library copy.")
+            earlier.add_argument("--baseline", help="Absolute local path to the earlier baseline JSON.")
         elif name == "handoff":
             sub.add_argument("--full", action="store_true")
         else:
