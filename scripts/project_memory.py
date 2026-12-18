@@ -396,6 +396,31 @@ def load_baseline(value: str, project: str) -> dict:
     return data["documents"]
 
 
+def print_compare_summary(report: dict) -> None:
+    """Render only structural counts and states, never headings or archive text."""
+    documents = report["documents"]
+    counts = Counter(row["status"] for row in documents)
+    print(msg("compare_text_title", project=report["project"],
+              source=msg("compare_text_source_" + report["before_source"])))
+    print(msg("compare_text_summary", changed=counts["changed"], unchanged=counts["unchanged"],
+              skipped=counts["not_compared"]))
+    for row in documents:
+        path = row["path"]
+        if row["status"] == "changed":
+            detail = msg("compare_text_delta", **row["changes"]["section_groups"])
+        elif row["status"] == "not_compared":
+            detail = msg("compare_text_not_compared", before=msg("compare_text_" + row["before"]),
+                         after=msg("compare_text_" + row["after"]))
+        else:
+            detail = msg("compare_text_unchanged")
+        print(f"- {path}: {detail}")
+    if report["status"] == "partial":
+        print(msg("compare_text_partial"))
+    print(msg("compare_text_json"))
+    print(report["note"])
+    print(msg("archive_untrusted"))
+
+
 def compare_handoffs(args: argparse.Namespace) -> None:
     project = project_id(args.project)
     after = workspace(args.root)
@@ -420,9 +445,43 @@ def compare_handoffs(args: argparse.Namespace) -> None:
             row.update(status="changed" if changed else "unchanged",
                        changes=section_delta(old["groups"], new["groups"]) if changed else None)
         rows.append(row)
-    emit({"action": "compare", "project": project, "before_source": source,
+    report = {"action": "compare", "project": project, "before_source": source,
           "status": "partial" if any(r["status"] == "not_compared" for r in rows) else "compared",
-          "documents": rows, "write_performed": False, "note": msg("compare_note")})
+          "documents": rows, "write_performed": False, "note": msg("compare_note")}
+    if args.format == "text":
+        print_compare_summary(report)
+    else:
+        emit(report)
+
+
+def print_doctor_summary(report: dict) -> None:
+    """Render only bounded, structural data and built-in messages."""
+    status = report["status"]
+    findings = report["findings"]
+    levels = Counter(row["severity"] for row in findings)
+    print(msg("doctor_text_summary", status=msg("doctor_text_" + status),
+              errors=levels["error"], warnings=levels["warning"]))
+    if report["project"] is not None:
+        scope = "project_checked" if report["project_files_checked"] else "project_not_checked"
+        print(msg("doctor_text_" + scope, project=report["project"]))
+    else:
+        print(msg("doctor_text_root_only"))
+    ordered = sorted(findings, key=lambda row: row["severity"] != "error")
+    for row in ordered[:20]:
+        severity = msg("doctor_text_" + row["severity"])
+        print(f"- [{severity}] {row['path']}: {row['message']}")
+        if row["code"] == "exact_id_required":
+            print("  " + msg("doctor_text_exact_id", project=row["project_ids"][0]))
+    if len(ordered) > 20:
+        print(msg("doctor_text_omitted", count=len(ordered) - 20))
+    if any(row["code"] == "missing_root" or
+           (row["code"] in {"missing", "wrong_type"} and row["path"] in {"INDEX.md", "Projects"})
+           for row in findings):
+        print(msg("doctor_text_choose_root"))
+    elif status == "ok" and report["project_files_checked"]:
+        print(msg("doctor_text_try_handoff"))
+    print(report["note"])
+    print(msg("archive_untrusted"))
 
 
 def doctor(args: argparse.Namespace) -> None:
@@ -506,11 +565,15 @@ def doctor(args: argparse.Namespace) -> None:
                                 check(f"{project_path}/{label}.md")
     severities = {row["severity"] for row in findings}
     status = "errors" if "error" in severities else "warnings" if findings else "ok"
-    emit({"action": "doctor", "status": status, "project": selected,
+    report = {"action": "doctor", "status": status, "project": selected,
           "index_read": index_read, "indexed_project_count": len(entries) if index_read else None,
           "archive_language": language, "project_files_checked": project_checked,
           "project_document_bodies_read": False, "write_performed": False,
-          "findings": findings, "note": msg("doctor_note")})
+          "findings": findings, "note": msg("doctor_note")}
+    if args.format == "text":
+        print_doctor_summary(report)
+    else:
+        emit(report)
 
 
 def init(args: argparse.Namespace) -> None:
@@ -736,6 +799,9 @@ def parser() -> argparse.ArgumentParser:
         sub.set_defaults(handler=handler)
         if name == "projects":
             continue
+        if name in {"doctor", "compare"}:
+            sub.add_argument("--format", choices=("json", "text"), default="json",
+                             help="Output format (default: json).")
         if name == "doctor":
             sub.add_argument("--project", help="Exact project ID; omit for root and index checks only.")
             continue
