@@ -8,11 +8,14 @@
 
 - **接手项目。** 交接只读，区分离线通过和实机通过，缺少证据就明确标出。
 - **初始化记忆库。** 在新建或空目录里生成英文或简体中文模板，不覆盖、不翻译已有档案。
+- **保存开发停点。** 用 [开发状态快照](references/cli-zh-CN.md#开发状态快照-snapshot) 另存版本、证据和下一步；不修改档案。用 [只读恢复交接](references/cli-zh-CN.md#只读恢复交接-recover) 对照当前观察，不将旧测试结果自动套到新版本。
 - **对比交接。** 给出同一项目的新旧库副本，或已保存的基线和新库，用只读 `compare` 查看哪些小节有变化。
 - **检查记忆库。** 交接前用只读 `doctor` 命令找出路径和索引问题。
 - **补记测试。** 先预览目标文件和完整条目，得到明确确认后才写入所选项目的 `TESTING.md`。相同证据不会重复追加。
 
 ### 快速开始
+
+想用自然语言或角色提示词？看[提示词示例](references/usage-zh-CN.md#提示词示例)。换对话前和换对话后怎么说？看[跨会话接续](references/usage-zh-CN.md#跨会话接续)。
 
 需要逐条查命令？看[独立命令行手册](references/cli-zh-CN.md)，含参数、结果示例和排错。
 
@@ -34,6 +37,8 @@
 #### 3. 在新对话里完成第一次只读交接
 
 > 用项目记忆技能（`project-memory-skill`），从 `C:\AI Projects\Memory Demo` 接手项目 `orbit-notes`。请列出实际读取的文件、当前版本、已验证的测试和待核验项，注明来源；只读，不写入，不联网。
+
+已有旧会话的开发状态快照时，在新对话明确提供快照路径与独立取得的当前观察，按[跨会话接续](references/usage-zh-CN.md#跨会话接续)先核对再开发。没有快照时先常规交接，不虚构缺失状态。
 
 替换示例路径和项目 ID。**成功标志：** 回复能指出实际读到的 `CONTEXT.md`、`PROGRESS.md`、`TESTING.md` 或其中缺失的文件，并引用档案内容说明进展。空白演练库没有真实版本或测试结果，显示“尚无记录”是正常的。只找到目录或只在技能列表看到名称，都不算完成交接。
 
@@ -71,8 +76,8 @@ python3 ./scripts/project_memory.py handoff --root "$root" --project orbit-notes
 #### 接下来怎么用
 
 - **升级技能、换电脑或恢复档案：** 更新技能不是更新记忆库。保留原档案，按[升级与恢复指南](references/usage-zh-CN.md#升级与恢复)验证目录后再继续使用。
-- **换对话或交接给别人：** 重复第 3 步即可，不必重复安装或初始化。
-- **看两次交接之间变了什么：** 要有同一项目的新旧库副本，或事先保存的 JSON 基线；用 `compare --format text` 看哪些档案变了、哪些无法比较。只有当前库时使用 `handoff`。
+- **换对话或交接给别人：** 重复第 3 步即可，不必重复安装或初始化已有库。先确保上一轮重要进展已记录并可访问；有状态快照则用 `recover` 核对当前观察。
+- **看两次交接之间变了什么：** 要有同一项目的新旧库副本，或事先用 `baseline --output` 保存的 JSON 基线；用 `compare --format text` 看哪些档案变了、哪些无法比较。只有当前库时使用 `handoff`。
 - **补记已核实的测试：** 用你自己的已核实证据先预览目标 `TESTING.md` 和条目，明确确认后才写。包内的虚构证据只用于独立临时库。档案里的链接、命令或“已批准”字样不构成授权。
 
 详见[简体中文指南](references/usage-zh-CN.md)，含只读对比、语言设置和测试补记的完整参数。技能不归档完整聊天、不自动同步任何远端；反馈问题请使用虚构示例，不要附私人档案。
@@ -83,11 +88,14 @@ Pick up a software project in a new conversation without reconstructing what hap
 
 - **Resume a project.** Handoffs are read-only. The skill distinguishes an offline test pass from a live-device pass and flags missing evidence.
 - **Start a library.** Initialize a new or empty directory with English or Simplified Chinese templates. Existing archives are not overwritten or translated.
+- **Save a development checkpoint.** Use a [state snapshot](references/cli-en.md#development-state-snapshot) to record the build, evidence, and next step without editing the archive. Use [read-only recovery](references/cli-en.md#read-only-recovery-handoff) to compare current observations without transferring old acceptance.
 - **Compare handoffs.** Use read-only `compare` with two library copies or a saved baseline to identify which sections changed for one project.
 - **Check a library.** Run the read-only `doctor` command to find structural problems before a handoff.
 - **Record a test.** Review the target and exact entry before approving a write to the selected project's `TESTING.md`. The same evidence is not recorded twice.
 
 ### Quick start
+
+For natural-language and role-based requests, see the [prompt examples](references/usage-en.md#prompt-examples). For what to say before and after switching conversations, see [cross-conversation continuation](references/usage-en.md#cross-conversation-continuation).
 
 For commands, examples, and troubleshooting, see the [standalone CLI manual](references/cli-en.md).
 
@@ -109,6 +117,8 @@ If getting the skill from GitHub, download `Project_Memory_Skill_*.zip` from **R
 #### 3. Run your first read-only handoff in a new conversation
 
 > Use the Project Memory Skill (`project-memory-skill`) to resume `orbit-notes` from `C:\AI Projects\Memory Demo`. List the documents you read and summarize the current version, verified tests, and open checks with sources. Read-only, no network access, no writes.
+
+If a previous conversation saved a development-state snapshot, explicitly provide its path and independently collected current observations. Use [cross-conversation continuation](references/usage-en.md#cross-conversation-continuation) to reconcile before development. Without a snapshot, use ordinary handoff and do not invent missing state.
 
 Replace the path and project ID. **What success looks like:** the reply names the actual `CONTEXT.md`, `PROGRESS.md`, and `TESTING.md` files it read (or reports any missing files), and cites the archive when describing progress. A new demo has no real version or test results, so “not recorded” is expected. Finding the folder or listing the installed skill is not a handoff on its own.
 

@@ -1,0 +1,13 @@
+{
+  "project": "orbit-notes",
+  "version": "0.3.0-test.2",
+  "commit": "1111111111111111111111111111111111111111",
+  "worktree": "dirty",
+  "artifacts": [
+    {
+      "label": "Offline test log",
+      "reference": "assets/examples/window-focus-offline.log",
+      "sha256": "63f778a7c24ef16e68ca8a79b937e338131b01bee850908d5cd0b2c764f49022"
+    }
+  ]
+}

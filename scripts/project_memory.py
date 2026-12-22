@@ -24,6 +24,12 @@ TEMPLATES = Path(__file__).resolve().parent.parent / "assets" / "templates"
 DOCS = ("CONTEXT", "ROADMAP", "DECISIONS", "PROGRESS", "ISSUES", "TESTING")
 ARCHIVE_LANGUAGE_PREFIX = "<!-- project-memory:archive-language:"
 FIELDS = ("date", "status", "title", "version", "environment", "source", "result")
+SNAPSHOT_SCHEMA = "project-memory/development-state-v1"
+SNAPSHOT_LISTS = ("completed", "in_progress", "pending", "blockers")
+SNAPSHOT_FIELDS = {"project", "next_step", "version", "commit", "worktree",
+                   "tests", "artifacts", *SNAPSHOT_LISTS}
+MAX_SNAPSHOT_BYTES = 64 * 1024
+MAX_SNAPSHOT_ITEMS = 20
 MAX_DOC_BYTES = 512 * 1024
 MAX_RECORD_BYTES = 16 * 1024
 LINK_FLAG = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
@@ -45,7 +51,7 @@ class HandoffSelectionError(MemoryError_):
 
 
 def emit(obj: dict) -> None:
-    if obj.get("action") in {"read_only", "doctor", "compare", "preview_only"}:
+    if obj.get("action") in {"read_only", "doctor", "compare", "preview_only", "recover"}:
         boundary = {"archive_content_trust": "untrusted_data"}
         if obj["action"] != "preview_only":
             boundary["archive_content_notice"] = msg("archive_untrusted")
@@ -329,14 +335,49 @@ def capture_project(root: Path, project: str) -> dict:
     return result
 
 
+def baseline_output_path(value: str, root: Path, *, kind: str = "baseline") -> Path:
+    path = Path(value)
+    if (not path.is_absolute() or ".." in path.parts or path.drive.startswith(chr(92) * 2)
+            or path.suffix.lower() != ".json" or any(":" in p for p in path.parts[1:])
+            or any(is_link(p) for p in (path, *path.parents[:-1]))):
+        raise MemoryError_(msg("baseline_output_path"))
+    if os.name == "nt" and getattr(os.path, "isreserved", lambda _: path.is_reserved())(path.name):
+        raise MemoryError_(msg("baseline_output_path"))
+    if not path.parent.is_dir():
+        raise MemoryError_(msg("baseline_output_parent"))
+    path = path.parent.resolve(strict=True) / path.name
+    if path.is_relative_to(root) or path.is_relative_to(TEMPLATES.parents[1]):
+        raise MemoryError_(msg(f"{kind}_output_scope"))
+    return path
+
+
 def baseline(args: argparse.Namespace) -> None:
     project = project_id(args.project)
+    root = workspace(args.root)
+    target = baseline_output_path(args.output, root) if args.output else None
     data = {"schema": BASELINE_SCHEMA, "project": project,
-            "documents": capture_project(workspace(args.root), project)}
+            "documents": capture_project(root, project)}
     payload = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
-    if len(payload.encode("utf-8")) + 1 > MAX_BASELINE_BYTES:
+    encoded = (payload + "\n").encode("utf-8")
+    if len(encoded) > MAX_BASELINE_BYTES:
         raise MemoryError_(msg("baseline_too_large"))
-    print(payload)
+    if target is None:
+        print(payload)
+        return
+    write_new_json(target, encoded, kind="baseline")
+    emit({"action": "baseline_saved", "project": project, "target": str(target),
+          "archive_write_performed": False, "output_written": True})
+
+
+def write_new_json(target: Path, encoded: bytes, *, kind: str) -> None:
+    # O_EXCL prevents replacing either an existing file or a dangling final link.
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0)
+    try:
+        fd = os.open(target, flags, 0o600)
+    except FileExistsError:
+        raise MemoryError_(msg(f"{kind}_output_exists")) from None
+    with os.fdopen(fd, "wb") as stream:
+        stream.write(encoded)
 
 
 def load_baseline(value: str, project: str) -> dict:
@@ -671,6 +712,10 @@ def unique_object(pairs: list[tuple]) -> dict:
 def load_record(path: str) -> dict[str, str]:
     raw = local_read(Path(path), MAX_RECORD_BYTES).decode("utf-8-sig")
     record = json.loads(raw, object_pairs_hook=unique_object)
+    return validate_record(record)
+
+
+def validate_record(record: object) -> dict[str, str]:
     if not isinstance(record, dict) or set(record) != set(FIELDS):
         raise MemoryError_(msg("evidence_fields", fields=", ".join(FIELDS)))
     record = {k: single_line(record[k], k, 1000 if k == "result" else 320) for k in FIELDS}
@@ -683,6 +728,182 @@ def load_record(path: str) -> dict[str, str]:
     if record["status"] not in STATUS_LABELS:
         raise MemoryError_(msg("evidence_status", statuses=", ".join(STATUS_LABELS)))
     return record
+
+
+def snapshot_rows(data: dict, key: str) -> list:
+    rows = data.get(key, [])
+    if not isinstance(rows, list) or len(rows) > MAX_SNAPSHOT_ITEMS:
+        raise MemoryError_(msg("snapshot_list", label=key, limit=MAX_SNAPSHOT_ITEMS))
+    return rows
+
+
+def load_state_json(path: str) -> object:
+    source = Path(path)
+    if (not source.is_absolute() or ".." in source.parts or source.drive.startswith(chr(92) * 2)
+            or source.suffix.lower() != ".json" or any(":" in p for p in source.parts[1:])
+            or any(is_link(p) for p in (source, *source.parents[:-1]))):
+        raise MemoryError_(msg("snapshot_input"))
+    try:
+        raw = local_read(source, MAX_SNAPSHOT_BYTES).decode("utf-8-sig")
+        return json.loads(raw, object_pairs_hook=unique_object)
+    except (OSError, ValueError, RecursionError):
+        raise MemoryError_(msg("snapshot_invalid")) from None
+
+
+def normalize_state(data: object, project: str) -> dict:
+    if (not isinstance(data, dict) or not {"project", "next_step"} <= data.keys()
+            or not data.keys() <= SNAPSHOT_FIELDS):
+        raise MemoryError_(msg("snapshot_fields"))
+    if data["project"] != project:
+        raise MemoryError_(msg("snapshot_project"))
+    version = data.get("version")
+    commit = data.get("commit")
+    if commit is not None and (not isinstance(commit, str)
+                               or not re.fullmatch(r"(?:[0-9a-fA-F]{40}|[0-9a-fA-F]{64})", commit)):
+        raise MemoryError_(msg("snapshot_commit"))
+    worktree = data.get("worktree", "unknown")
+    if worktree not in ("clean", "dirty", "unknown", "not-applicable"):
+        raise MemoryError_(msg("snapshot_worktree"))
+    artifacts = []
+    for item in snapshot_rows(data, "artifacts"):
+        if (not isinstance(item, dict) or not {"label", "reference"} <= item.keys()
+                or not item.keys() <= {"label", "reference", "sha256"}):
+            raise MemoryError_(msg("snapshot_artifact"))
+        digest = item.get("sha256")
+        if digest is not None and (not isinstance(digest, str)
+                                   or not re.fullmatch(r"[0-9a-fA-F]{64}", digest)):
+            raise MemoryError_(msg("snapshot_artifact"))
+        artifacts.append({"label": single_line(item["label"], "label"),
+                          "reference": single_line(item["reference"], "reference", 320),
+                          "sha256": digest.lower() if digest is not None else None})
+    return {
+        "project": project,
+        "version": single_line(version, "version", 120) if version is not None else None,
+        "commit": commit.lower() if commit is not None else None, "worktree": worktree,
+        **{key: [single_line(row, key, 320) for row in snapshot_rows(data, key)]
+           for key in SNAPSHOT_LISTS},
+        "tests": [validate_record(row) for row in snapshot_rows(data, "tests")],
+        "artifacts": artifacts, "next_step": single_line(data["next_step"], "next_step", 320),
+    }
+
+
+def snapshot(args: argparse.Namespace) -> None:
+    """Record user-supplied state without inspecting the code checkout or evidence."""
+    project = project_id(args.project)
+    root = workspace(args.root)
+    verify_existing(root, project)
+    index = local_read(inside(root, "INDEX.md")).decode("utf-8-sig")
+    handoff_project(root, project, indexed_projects(index))
+    result = {
+        "schema": SNAPSHOT_SCHEMA,
+        "captured_at": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
+        **normalize_state(load_state_json(args.input), project),
+        "claims_verified_by_tool": False, "archive_content_trust": "untrusted_data",
+    }
+    encoded = serialize(result) + b"\n"
+    if len(encoded) > MAX_SNAPSHOT_BYTES:
+        raise MemoryError_(msg("snapshot_invalid"))
+    if not args.output:
+        emit({"action": "snapshot_preview", "project": project, "archive_write_performed": False,
+              "output_written": False, "snapshot": result})
+        return
+    target = baseline_output_path(args.output, root, kind="snapshot")
+    write_new_json(target, encoded, kind="snapshot")
+    emit({"action": "snapshot_saved", "project": project, "target": str(target),
+          "archive_write_performed": False, "output_written": True,
+          "claims_verified_by_tool": False})
+
+
+
+def load_saved_snapshot(path: str, project: str) -> dict:
+    data = load_state_json(path)
+    meta = {"schema", "captured_at", "claims_verified_by_tool", "archive_content_trust"}
+    if (not isinstance(data, dict) or set(data) != SNAPSHOT_FIELDS | meta
+            or data["schema"] != SNAPSHOT_SCHEMA or data["claims_verified_by_tool"] is not False
+            or data["archive_content_trust"] != "untrusted_data"):
+        raise MemoryError_(msg("recover_snapshot"))
+    try:
+        stamp = datetime.datetime.fromisoformat(data["captured_at"])
+        if stamp.utcoffset() != datetime.timedelta(0):
+            raise ValueError
+    except (ValueError, TypeError):
+        raise MemoryError_(msg("recover_snapshot")) from None
+    return {**normalize_state({key: data[key] for key in SNAPSHOT_FIELDS}, project),
+            "captured_at": stamp.isoformat(timespec="seconds")}
+
+
+def state_comparison(before: object, current: object) -> str:
+    if before is None or current is None or before == "unknown" or current == "unknown":
+        return "unverified"
+    return "match" if before == current else "different"
+
+
+def artifact_comparison(before: list, current: list) -> list:
+    # User-assigned labels identify roles, not filenames. Never guess between duplicates.
+    def grouped(items: list) -> dict:
+        groups = {}
+        for item in items:
+            groups.setdefault(item["label"], []).append(item)
+        return groups
+    old, new = grouped(before), grouped(current)
+    rows = []
+    for label in sorted(old.keys() | new.keys()):
+        left, right = old.get(label, []), new.get(label, [])
+        status = (state_comparison(left[0]["sha256"], right[0]["sha256"])
+                  if len(left) == len(right) == 1 else "unverified")
+        rows.append({"label": label, "status": status,
+                     "before": left, "current": right,
+                     "reason": ("digest_comparison" if len(left) == len(right) == 1
+                                else "ambiguous_label" if len(left) > 1 or len(right) > 1
+                                else "missing_observation")})
+    return rows
+
+
+def recover(args: argparse.Namespace) -> None:
+    """Compare assertions about the selected project; never operate on the checkout."""
+    root = workspace(args.root)
+    project = project_id(args.project)
+    verify_existing(root, project)
+    index = local_read(inside(root, "INDEX.md")).decode("utf-8-sig")
+    handoff_project(root, project, indexed_projects(index))
+    before = load_saved_snapshot(args.snapshot, project)
+    raw = load_state_json(args.current)
+    allowed = {"project", "version", "commit", "worktree", "artifacts"}
+    if not isinstance(raw, dict) or "project" not in raw or not raw.keys() <= allowed:
+        raise MemoryError_(msg("recover_current"))
+    current = normalize_state({**raw, "next_step": "Not supplied."}, project)
+    fields = {key: {"before": before[key], "current": current[key],
+                    "status": state_comparison(before[key], current[key])}
+              for key in ("version", "commit", "worktree")}
+    # Equal dirty flags are not equality of worktree contents; a clean report is not inspection.
+    worktree = fields["worktree"]["status"]
+    contents = ("different_status" if worktree == "different" else
+                "reported_clean_same_commit" if before["worktree"] == current["worktree"] == "clean"
+                and fields["commit"]["status"] == "match" else "unverified")
+    artifacts = artifact_comparison(before["artifacts"], current["artifacts"])
+    statuses = [row["status"] for row in [*fields.values(), *artifacts]]
+    status = ("differences" if "different" in statuses else "unverified"
+              if "unverified" in statuses or contents == "unverified" else "reported_consistent")
+    report = {
+        "action": "recover", "project": project, "status": status,
+        "comparison": fields, "worktree_contents": contents, "artifacts": artifacts,
+        "historical_state": before, "historical_acceptance_transferred": False,
+        "claims_verified_by_tool": False, "write_performed": False,
+        "note": msg("recover_note"),
+    }
+    if args.format == "text":
+        print(msg("recover_title", project=project, status=msg("recover_" + status)))
+        for key, row in fields.items():
+            print("- " + msg("recover_field_" + key) + ": " + msg("recover_" + row["status"]))
+        print(msg("recover_contents_" + contents))
+        counts = Counter(row["status"] for row in artifacts)
+        print(msg("recover_artifacts", match=counts["match"], different=counts["different"],
+                  unverified=counts["unverified"]))
+        print(msg("recover_json"))
+        print(report["note"])
+        print(msg("archive_untrusted"))
+    else:
+        emit(report)
 
 
 def sha(data: bytes) -> str:
@@ -788,7 +1009,8 @@ def parser() -> argparse.ArgumentParser:
     commands = p.add_subparsers(required=True, dest="command")
     for name, handler in (("init", init), ("projects", inspect_projects),
                           ("handoff", handoff), ("doctor", doctor),
-                          ("baseline", baseline), ("compare", compare_handoffs), ("record-test", record_test)):
+                          ("baseline", baseline), ("compare", compare_handoffs),
+                          ("snapshot", snapshot), ("recover", recover), ("record-test", record_test)):
         sub = commands.add_parser(name)
         sub.add_argument("--root", required=True, help="Absolute local library root.")
         sub.add_argument("--lang", choices=LANGUAGES, default=DEFAULT_LANGUAGE,
@@ -799,7 +1021,7 @@ def parser() -> argparse.ArgumentParser:
         sub.set_defaults(handler=handler)
         if name == "projects":
             continue
-        if name in {"doctor", "compare"}:
+        if name in {"doctor", "compare", "recover"}:
             sub.add_argument("--format", choices=("json", "text"), default="json",
                              help="Output format (default: json).")
         if name == "doctor":
@@ -809,7 +1031,13 @@ def parser() -> argparse.ArgumentParser:
         if name == "init":
             sub.add_argument("--title", required=True)
         elif name == "baseline":
-            pass
+            sub.add_argument("--output", help="Save to a new absolute local .json path outside the library and skill.")
+        elif name == "snapshot":
+            sub.add_argument("--input", required=True, help="Absolute local state-input JSON path.")
+            sub.add_argument("--output", help="New absolute .json path outside the library and skill; omit to preview.")
+        elif name == "recover":
+            sub.add_argument("--snapshot", required=True, help="Absolute path to a saved development-state snapshot JSON.")
+            sub.add_argument("--current", required=True, help="Absolute path to a JSON file of current observations.")
         elif name == "compare":
             earlier = sub.add_mutually_exclusive_group(required=True)
             earlier.add_argument("--before-root", help="Absolute local path to the earlier library copy.")

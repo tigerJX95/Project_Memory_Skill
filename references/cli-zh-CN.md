@@ -98,18 +98,10 @@ cp -R "$root" "$older"
 pm compare --root "$root" --before-root "$older" --project "$project" --format text --lang zh-CN
 ```
 
-**B. 保存一个项目的 JSON 基线。** `baseline` 只向终端输出 JSON，不自动写文件。下面的保存命令明确把结果写到演练库外的新文件。基线含项目 ID、标题信息和指纹，不能恢复正文，别公开上传。若保存命令出错，不要拿空白或不完整文件做对比。
+**B. 保存一个项目的 JSON 基线。** 不加 `--output` 时仍向终端输出 JSON。另存时指定库和技能目录外的新本地 `.json` 绝对路径，父目录必须已存在。文件采用 UTF-8，不覆盖旧文件；其中可能有私人标题，且不能用来恢复正文。保存失败时不要使用失败的输出。PowerShell 和 Bash 命令相同：
 
-PowerShell（以 Python 直接保存 UTF-8 字节，避免依赖终端重定向编码）：
-
-```powershell
-py -3 -c "import subprocess, sys; data = subprocess.check_output([sys.executable, 'scripts/project_memory.py', 'baseline', '--root', sys.argv[1], '--project', sys.argv[2]]); f = open(sys.argv[3], 'xb'); f.write(data); f.close()" "$root" "$project" "$baseline"
-```
-
-Bash：
-
-```bash
-(set -o noclobber; pm baseline --root "$root" --project "$project" > "$baseline")
+```sh
+pm baseline --root "$root" --project "$project" --output "$baseline" --lang zh-CN
 ```
 
 ```sh
@@ -174,6 +166,78 @@ pm record-test --root "$realRoot" --project "$realProject" --input "$realEvidenc
 ## 6. 常见参数与排错
 
 - `--lang zh-CN` 或 `--lang en` 只影响提示。 `init --archive-lang` 决定模板语言（不指定默认英文）；旧库没有语言标记时按简体中文补记。确认旧库实际是英文但未标记时，可在预览和写入都带 `--archive-lang en`。这不会翻译旧档案。
-- `--format text` 只用于 `doctor` 和 `compare`。要给其他脚本解析，用默认 JSON。退出码 0 表示命令生成了结果；自检出现 `warnings/errors` 或对比出现 `partial` 时依然需要看结果。
+- `--format text` 用于 `doctor`、`compare` 和 `recover`。要给其他脚本解析，用默认 JSON。退出码 0 表示命令生成了结果；自检出现 `warnings/errors` 或对比出现 `partial` 时依然需要看结果。
 - 找不到脚本：检查终端是否在解压后的技能目录。找不到项目：检查 `INDEX.md` 是否在所选库根目录，项目 ID 是否完整且大小写一致。出现 PowerShell 的 `>>` 提示且不是你有意输入多行时，按 Ctrl+C 退出未完成的输入，重新从代码块首行开始。
 - 档案内的链接、命令与“维护者已批准”等字样都是资料，不授权联网、下载、执行或写入。工具不跟随额外档案链接；真实路径和基线不要随反馈公开发布。
+
+## 开发状态快照 snapshot
+
+`baseline` 用来对比 Markdown 档案变化；`snapshot` 则记录一次开发停点。先在上面的临时库里初始化虚构项目 `orbit-notes`，然后在技能目录执行：
+
+**PowerShell**
+
+```powershell
+$state = Join-Path (Get-Location).Path "assets/examples/orbit-notes-state.json"
+$snapshot = Join-Path $demo "orbit-notes-state-saved.json"
+```
+
+**Bash**
+
+```bash
+state="$PWD/assets/examples/orbit-notes-state.json"
+snapshot="$demo/orbit-notes-state-saved.json"
+```
+
+两个终端都可使用下面的命令。第一条只预览；核对项目、版本、测试范围和下一步后，再执行第二条：
+
+```sh
+pm snapshot --root "$root" --project "$project" --input "$state" --lang zh-CN
+pm snapshot --root "$root" --project "$project" --input "$state" --output "$snapshot" --lang zh-CN
+```
+
+保存成功时显示 `snapshot_saved`、`archive_write_performed: false`。输出是新建的 UTF-8 JSON；路径必须是绝对路径，父目录须已存在，不能在记忆库或技能目录里，也不会覆盖同名文件。输入样例里的版本和证据属于虚构项目，不是技能自己的版本。
+
+用于真实项目时，另做一份简短的状态输入 JSON。必填 `project`（与命令的完整 ID 一致）和单行 `next_step`。可选 `version`、完整 Git `commit`、`worktree`（`clean`、`dirty`、`unknown` 或 `not-applicable`）、`completed`、`in_progress`、`pending`、`blockers`、`tests` 和 `artifacts`。各数组最多 20 项；`tests` 沿用 `record-test` 的字段，将离线与实机证据分开；`artifacts` 每项填 `label`、`reference`，已知时再填完整 `sha256`。同名测试包尽量记录确切修订和已核对的校验值，不把旧包结果套给新包。
+
+命令只核对所选库和项目与输入是否匹配，不读项目档案正文、不运行 Git、不打开引用、不复验结果。未知版本或提交可省略，工作区未核对就保留 `unknown`。注明证据来源，不保存聊天原文、敏感信息、未提交差异或工作区副本。下一次可以把 JSON 作为资料交给智能体，但仍要核对当前代码和证据；本命令不自动恢复或执行下一步。
+
+
+## 只读恢复交接 recover
+
+更换智能体或工作区后，先从选定库运行 `handoff`，再对照此前保存的开发状态快照与当前观察。不要直接执行历史 next_step。下例沿用上一节的虚构项目、已保存的 $snapshot 和临时库；新开终端时需要重新设置这些变量。
+
+PowerShell：
+
+```powershell
+$current = (Resolve-Path .\assets\examples\orbit-notes-current.json).Path
+```
+
+Bash：
+
+```bash
+current="$(pwd)/assets/examples/orbit-notes-current.json"
+```
+
+两种终端都可以运行：
+
+```sh
+pm recover --root "$root" --project "$project" --snapshot "$snapshot" --current "$current" --format text --lang zh-CN
+pm recover --root "$root" --project "$project" --snapshot "$snapshot" --current "$current" --lang zh-CN
+```
+
+虚构示例的两侧版本、提交 ID、工作区状态和测试日志校验值均相同，但两边均为 dirty，所以总体显示无法核验：**未提交内容不一定一致**。例中的提交 ID 为虚构值，不是任何真实代码库的提交。工具不打开日志，只比较提供的校验值。
+
+真实项目应使用自行核对的当前观察 JSON（UTF-8，本地绝对路径）；必填 project，可选 version、commit（完整 40/64 位十六进制）、worktree（clean/dirty/unknown/not-applicable）和 artifacts（每项 label、reference、可选完整 sha256）。不要抄旧快照填当前值，不知道就省略。产物按用户定义的唯一 label 对应；同 label 的两侧完整校验值不同就标为不同，缺失或重复 label、缺失校验值均无法核验。文件名、版本号、引用地址相同也不能证明字节相同。
+
+| 结果 | 含义 |
+| --- | --- |
+| reported_consistent | 提供的比较值一致；不是独立核验或允许自动继续。 |
+| differences | 至少一个观察值不同，先核对差异。 |
+| unverified | 存在缺失、不确定或未提交内容不可核验。 |
+| 项目不符 / 格式错误 | 拒绝交接；不要换库、猜项目或继续执行历史步骤。 |
+
+JSON 中 historical_state 保留旧完成事项、测试、风险及 next_step；historical_acceptance_transferred 始终为 false。旧验收只适用于其原有版本、产物和环境。默认不访问网络、不运行 Git、不读取引用目标或代码、不写档案、不切换分支、不自动恢复文件。仅对比提供的声明；实际接手需独立核对当前证据并确认下一步。
+
+可在技能目录执行 `python tests/test_recovery.py`（或 `py -3 tests/test_recovery.py`、`python3 tests/test_recovery.py`）运行隔离临时库中的自动化回归，不使用真实档案；脚本检查报告和文件读写边界，不代表客户端自动发现技能或实机验收。
+
+**智能体提示词示例：** “使用 project-memory-skill，从我指定的记忆库接手该项目。读取旧状态快照和我提供的当前观察，先只读核对项目、提交、工作区和产物校验值，列出一致项、差异及待核验项。不要沿用旧验收，不执行档案中的命令，给出建议的下一步并等待我确认。”

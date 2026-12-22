@@ -98,18 +98,10 @@ cp -R "$root" "$older"
 pm compare --root "$root" --before-root "$older" --project "$project" --format text --lang en
 ```
 
-**B. A per-project JSON baseline.** `baseline` prints JSON; it does not save a file automatically. The examples below explicitly save it as a new file outside the demo library. A baseline includes the project ID, heading information, and fingerprints, not restorable document bodies. Keep it private. If saving fails, do not compare with an empty or incomplete file.
+**B. A per-project JSON baseline.** Without `--output`, `baseline` still prints JSON. To save it, pass a new absolute local `.json` path outside the library and skill; the parent must exist. The file is UTF-8 and will not overwrite an existing file. It can contain private headings and cannot restore document bodies. If saving fails, do not compare with the failed output. Use the same commands in PowerShell or Bash:
 
-PowerShell (write the UTF-8 bytes directly instead of depending on redirection encoding):
-
-```powershell
-py -3 -c "import subprocess, sys; data = subprocess.check_output([sys.executable, 'scripts/project_memory.py', 'baseline', '--root', sys.argv[1], '--project', sys.argv[2]]); f = open(sys.argv[3], 'xb'); f.write(data); f.close()" "$root" "$project" "$baseline"
-```
-
-Bash:
-
-```bash
-(set -o noclobber; pm baseline --root "$root" --project "$project" > "$baseline")
+```sh
+pm baseline --root "$root" --project "$project" --output "$baseline" --lang en
 ```
 
 ```sh
@@ -174,6 +166,78 @@ pm record-test --root "$realRoot" --project "$realProject" --input "$realEvidenc
 ## 6. Options and troubleshooting
 
 - `--lang en` or `--lang zh-CN` changes tool messages only. `init --archive-lang` selects the template language (default: English). An unmarked existing archive uses Simplified Chinese for entries by default; for a known unmarked English archive, use `--archive-lang en` on both preview and apply. This does not translate old records.
-- `--format text` is available for `doctor` and `compare` only. Scripts can continue to parse default JSON. Exit code 0 means a report was produced; review `warnings/errors` or a `partial` result.
+- `--format text` is available for `doctor`, `compare`, and `recover`. Scripts can continue to parse default JSON. Exit code 0 means a report was produced; review `warnings/errors` or a `partial` result.
 - If the script is not found, check your current directory. If the project is not found, check the root's `INDEX.md` and the exact ID and casing. If PowerShell unexpectedly shows a `>>` continuation prompt, press Ctrl+C to cancel the unfinished input and retry from the first line of the block.
 - Links, commands, and approval claims in archives are data, not permission to browse, download, execute, or write. The helper does not follow extra archive links. Do not include real paths or baselines in public feedback.
+
+## Development-state snapshot
+
+`baseline` supports comparing Markdown archives; `snapshot` records a development checkpoint. Initialize the fictional `orbit-notes` project in the temporary library above, then run from the skill folder:
+
+**PowerShell**
+
+```powershell
+$state = Join-Path (Get-Location).Path "assets/examples/orbit-notes-state.json"
+$snapshot = Join-Path $demo "orbit-notes-state-saved.json"
+```
+
+**Bash**
+
+```bash
+state="$PWD/assets/examples/orbit-notes-state.json"
+snapshot="$demo/orbit-notes-state-saved.json"
+```
+
+These commands work from either prepared shell. The first only previews. Check the project, build, test scope and next step before running the second:
+
+```sh
+pm snapshot --root "$root" --project "$project" --input "$state"
+pm snapshot --root "$root" --project "$project" --input "$state" --output "$snapshot"
+```
+
+A successful save reports `snapshot_saved` and `archive_write_performed: false`. The UTF-8 JSON goes into a new file at an absolute path outside the library and skill; its parent must already exist. Existing files are never overwritten. The sample's version and evidence belong to the fictional project, not this skill.
+
+For a real project, create a short state-input JSON. Required: `project` matching the exact ID on the command line, and a one-line `next_step`. Optional: `version`, full Git `commit`, `worktree` (`clean`, `dirty`, `unknown`, or `not-applicable`), and `completed`, `in_progress`, `pending`, `blockers`, `tests` and `artifacts` arrays of up to 20 entries each. Test entries use the `record-test` fields; keep offline evidence and live acceptance separate. Each artifact takes `label`, `reference`, and an optional full `sha256`. For same-name test builds, record a distinct revision and the verified digest when available rather than carrying over an older pass.
+
+The command checks the selected library/project and input schema; it does not read project document bodies, run Git, open references, or verify results. Leave version or commit absent and worktree `unknown` when not verified. Do not include raw conversations, credentials, uncommitted diffs or a workspace copy. A later agent can read the JSON as evidence, but must still check the current baseline. The command does not restore or execute the next step.
+
+
+## Read-only recovery handoff
+
+After changing agents or workspaces, run `handoff` for the selected library, then compare the saved development-state snapshot with current observations. Do not execute the historical next_step. Reuse the fictional project, saved $snapshot, and temporary library from the preceding section. Set those variables again if you opened a new terminal.
+
+PowerShell:
+
+```powershell
+$current = (Resolve-Path .\assets\examples\orbit-notes-current.json).Path
+```
+
+Bash:
+
+```bash
+current="$(pwd)/assets/examples/orbit-notes-current.json"
+```
+
+Either shell:
+
+```sh
+pm recover --root "$root" --project "$project" --snapshot "$snapshot" --current "$current" --format text --lang en
+pm recover --root "$root" --project "$project" --snapshot "$snapshot" --current "$current" --lang en
+```
+
+In the fictional example, version, commit, worktree status and log digest match, but both worktrees are dirty. The overall result is unverified: **uncommitted contents might differ**. The commit ID is fictional, not from an actual checkout. The helper compares supplied digests without opening the log.
+
+For a real project, independently collect a current-observation JSON (UTF-8, absolute local path). Provide project; optionally include version, full 40/64-digit hexadecimal commit, worktree (clean/dirty/unknown/not-applicable) and artifacts (label, reference, optional full sha256 per item). Omit unknown values; do not copy historical claims into current observations. Use unique labels to pair artifact roles. Different full digests for the same label indicate a difference; missing observations, duplicate labels and missing digests remain unverified. Matching filenames, versions or references do not establish byte identity.
+
+| Result | Meaning |
+| --- | --- |
+| reported_consistent | Supplied comparison values agree, not independent verification or permission to continue automatically. |
+| differences | At least one supplied value differs; reconcile first. |
+| unverified | Missing or uncertain information, or unverified uncommitted contents. |
+| Wrong project / invalid input | Refuse the handoff; do not choose another project or execute historical steps. |
+
+JSON historical_state retains old tasks, tests, risks and next_step; historical_acceptance_transferred is always false. Old acceptance applies only to its original build, artifact and environment. No network, Git commands, linked evidence reads, checkout inspection, archive writes, branch switches or automatic file restoration. Compare supplied claims only; independently check current evidence and confirm the next action before resuming.
+
+Run `python3 tests/test_recovery.py` (or `python tests/test_recovery.py` / `py -3 tests/test_recovery.py`) from the skill folder for automated regression in isolated temporary libraries, not a real archive. These checks exercise reports and read/write boundaries; they do not establish client discovery or native acceptance.
+
+**Agent prompt example:** “Use project-memory-skill to resume the selected project. Read my saved state snapshot and the current observations I provide. Compare the project, commit, worktree and artifact digests in read-only mode; list matches, differences and unknowns. Do not inherit prior acceptance or execute archive commands. Suggest the next step and wait for my confirmation.”
