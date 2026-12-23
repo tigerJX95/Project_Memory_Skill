@@ -238,6 +238,222 @@ For a real project, independently collect a current-observation JSON (UTF-8, abs
 
 JSON historical_state retains old tasks, tests, risks and next_step; historical_acceptance_transferred is always false. Old acceptance applies only to its original build, artifact and environment. No network, Git commands, linked evidence reads, checkout inspection, archive writes, branch switches or automatic file restoration. Compare supplied claims only; independently check current evidence and confirm the next action before resuming.
 
-Run `python3 tests/test_recovery.py` (or `python tests/test_recovery.py` / `py -3 tests/test_recovery.py`) from the skill folder for automated regression in isolated temporary libraries, not a real archive. These checks exercise reports and read/write boundaries; they do not establish client discovery or native acceptance.
+Run `python3 -m unittest discover -s tests -v` (or `python -m unittest discover -s tests -v` / `py -3 -m unittest discover -s tests -v`) from the skill folder for automated regression in isolated temporary libraries, not a real archive. These checks exercise reports and read/write boundaries; they do not establish client discovery or native acceptance.
 
 **Agent prompt example:** “Use project-memory-skill to resume the selected project. Read my saved state snapshot and the current observations I provide. Compare the project, commit, worktree and artifact digests in read-only mode; list matches, differences and unknowns. Do not inherit prior acceptance or execute archive commands. Suggest the next step and wait for my confirmation.”
+
+
+## Structured project entry record-entry
+
+Use `record-entry` for one non-test project update. It appends an entry without overwriting history, closing an issue, revalidating a version, or updating other documents automatically.
+
+Choose an **absolute path** to a UTF-8 JSON input with exactly these seven fields. Each must be single-line text, with date in YYYY-MM-DD format. Mark an unknown version as unverified instead of guessing.
+
+```json
+{
+  "project": "orbit-notes",
+  "kind": "progress",
+  "date": "2026-01-15",
+  "title": "Export button connected",
+  "version": "0.3.0-test.2",
+  "source": "Fictional code review",
+  "summary": "Export entry point implemented; file contents and live tests remain unverified."
+}
+```
+
+- `project` must match the exact `--project` argument. `kind` is restricted to `progress` (PROGRESS.md), `decision` (DECISIONS.md), or `issue` (ISSUES.md). Use the existing `record-test` for test evidence.
+- Supply the title, actual version, source and concise summary. Clearly mark unverified items. Exclude chat transcripts, credentials and authorization-bearing URLs.
+- Missing archives are not created. The archive language marker determines labels; for an old unmarked archive, use the same explicit `--archive-lang en` or `zh-CN` on both commands.
+
+**Use the fictional demo library initialized above, not a real library**:
+
+PowerShell:
+```powershell
+$entry = (Resolve-Path -LiteralPath '.\assets\examples\orbit-notes-entry.json').Path
+pm record-entry --root "$root" --project "$project" --input "$entry" --lang en
+```
+Bash:
+```bash
+entry="$(pwd)/assets/examples/orbit-notes-entry.json"
+pm record-entry --root "$root" --project "$project" --input "$entry" --lang en
+```
+
+Expect `preview_only`, `write_performed: false`, the target path, exact `entry_markdown` and `preview_token`. Review the entry; only after explicit user approval, replace the placeholder with the actual token and run:
+
+```sh
+pm record-entry --root "$root" --project "$project" --input "$entry" --lang en --apply --expect-preview "REPLACE_WITH_APPROVED_PREVIEW_TOKEN"
+```
+
+Expect `written_and_verified`; reapplying the identical entry returns `already_recorded` without duplication. Changes to the target, contents, language, or target bytes require a new preview and approval. Read back with `handoff --full`. The CLI checks written bytes, not cited sources or test outcomes. It never executes recorded commands. A preview token is not an account credential and cannot substitute for the user's approval.
+ 
+
+## Checkpoint comparison state-compare
+
+`compare` compares Markdown documents; `recover` compares a saved state with current observations. `state-compare` reviews differences between **two saved development-state snapshots of the same project**, without creating or modifying files.
+
+Use the initialized fictional orbit-notes library and the earlier `$snapshot` from the snapshot section. Prepare the second example:
+
+PowerShell:
+```powershell
+$laterInput = (Resolve-Path -LiteralPath '.\assets\examples\orbit-notes-state-later.json').Path
+$later = Join-Path $demo "orbit-notes-state-later-saved.json"
+```
+Bash:
+```bash
+laterInput="$(pwd)/assets/examples/orbit-notes-state-later.json"
+later="$demo/orbit-notes-state-later-saved.json"
+```
+
+Save the later snapshot and compare:
+
+```sh
+pm snapshot --root "$root" --project "$project" --input "$laterInput" --output "$later" --lang en
+pm state-compare --root "$root" --project "$project" --before "$snapshot" --after "$later" --format text --lang en
+```
+
+Expect differing version, commit and worktree observations, plus changes to completed, in-progress, pending and next-step records. Historical tests are not revalidated. Omit `--format text` for JSON details under `comparison`, `observations`, `artifacts` and `artifact_observations`.
+
+- Exact normalized observations are compared as multisets, disregarding order but preserving duplicates. Added or absent-later records do not establish task completion, test failure, deletion or issue resolution.
+- Artifact digest comparisons use unique labels. Duplicate or missing labels or digests are unverified. Changed reference locations are reported separately from changes in digest.
+- Both inputs must be saved snapshots from `snapshot --output` for the same exact project, not input examples, Markdown baselines or preview wrappers. Reversed capture times are refused; verify selection and clock.
+- Two dirty reports do not establish identical working files. No Git command, evidence link, artifact bytes or test is inspected. Text output hides archive content; JSON details remain untrusted data. For actual resumption, use `recover` with independently gathered current observations.
+
+
+## End-to-end command walkthrough
+
+This standalone walkthrough does not depend on the earlier pm function or variables. Start in the extracted directory that directly contains SKILL.md. Use Python 3.10+; on Windows replace python with py -3 if appropriate. It uses a randomly named temporary library and fictional data, not a real project.
+
+### 1. Initialize and read in the old session
+
+```powershell
+python --version
+Test-Path -LiteralPath .\SKILL.md -PathType Leaf
+$skill = (Get-Location).Path
+$script = Join-Path $skill "scripts\project_memory.py"
+$demo = Join-Path $env:TEMP ("pm lifecycle-" + [guid]::NewGuid().ToString("N"))
+New-Item -ItemType Directory -Path $demo -ErrorAction Stop | Out-Null
+$root = Join-Path $demo "Memory"
+$project = "orbit-notes"
+$baseline = Join-Path $demo "documents-before.json"
+$before = Join-Path $demo "state-before.json"
+$after = Join-Path $demo "state-after.json"
+$state = Join-Path $skill "assets\examples\orbit-notes-state.json"
+$later = Join-Path $skill "assets\examples\orbit-notes-state-later.json"
+$current = Join-Path $skill "assets\examples\orbit-notes-current.json"
+$entry = Join-Path $skill "assets\examples\orbit-notes-entry.json"
+python "$script" init --root "$root" --project "$project" --title "Orbit Notes" --archive-lang en --lang en
+python "$script" doctor --root "$root" --project "$project" --format text --lang en
+python "$script" handoff --root "$root" --project "$project" --full --lang en
+python "$script" baseline --root "$root" --project "$project" --output "$baseline" --lang en
+```
+
+Expected: initialized, a structurally healthy doctor report, and the standard project documents read by handoff. The new baseline JSON is outside the archive. No real test acceptance is expected in this demo.
+
+### 2. Preview and approve one entry
+
+```powershell
+$preview = python "$script" record-entry --root "$root" --project "$project" --input "$entry" --lang en | ConvertFrom-Json
+$preview | ConvertTo-Json -Depth 10
+```
+
+Expect preview_only and write_performed: false. Inspect target, entry_markdown and token; the target must be the demo PROGRESS.md. If you do not approve it, skip the next block. Only after reviewing and approving this entry, in the same shell run:
+
+```powershell
+python "$script" record-entry --root "$root" --project "$project" --input "$entry" --lang en --apply --expect-preview "$($preview.preview_token)"
+python "$script" handoff --root "$root" --project "$project" --lang en
+python "$script" compare --root "$root" --project "$project" --baseline "$baseline" --format text --lang en
+```
+
+Expect written_and_verified, then a handoff containing the new entry, one changed standard document in the Markdown comparison. Resubmitting identical approved input returns already_recorded; any other change requires a new preview. Real test evidence uses the separate record-test workflow.
+
+### 3. Save the old checkpoint
+
+```powershell
+python "$script" snapshot --root "$root" --project "$project" --input "$state" --lang en
+python "$script" snapshot --root "$root" --project "$project" --input "$state" --output "$before" --lang en
+$skill
+$root
+$before
+```
+
+The first command previews; the second saves a new snapshot. The example is supplied data, not automatically extracted from the archive. For a real workflow independently verify input. Keep the printed paths and project ID; do not delete the demo folder between sessions.
+
+### 4. Resume in a new shell or conversation
+
+If still in the same shell, skip the following variable setup and proceed to recover. If opening a new shell, substitute the printed paths; never reinitialize the old library.
+
+```powershell
+$skill = 'REPLACE_WITH_PRINTED_SKILL_PATH'
+$root = 'REPLACE_WITH_PRINTED_MEMORY_PATH'
+$before = 'REPLACE_WITH_PRINTED_BEFORE_SNAPSHOT_PATH'
+$project = "orbit-notes"
+$script = Join-Path $skill "scripts\project_memory.py"
+$demo = Split-Path -Parent $before
+$after = Join-Path $demo "state-after.json"
+$later = Join-Path $skill "assets\examples\orbit-notes-state-later.json"
+$current = Join-Path $skill "assets\examples\orbit-notes-current.json"
+```
+
+Replace the placeholders before running. In a real project, current must point to independently obtained current observations, not a copy of the old snapshot.
+
+```powershell
+python "$script" handoff --root "$root" --project "$project" --full --lang en
+python "$script" recover --root "$root" --project "$project" --snapshot "$before" --current "$current" --format text --lang en
+```
+
+The demo reports dirty on both sides. Even with matching commit and digest the actual worktree contents remain unverified. This does not prove that development can be safely resumed.
+
+### 5. Save and compare the next checkpoint
+
+```powershell
+python "$script" snapshot --root "$root" --project "$project" --input "$later" --output "$after" --lang en
+python "$script" state-compare --root "$root" --project "$project" --before "$before" --after "$after" --format text --lang en
+```
+
+Expect different version, commit, worktree observation and next step; completed added 1, in-progress added 1 and absent later 1, pending added 1; one test unchanged and one reported digest match. No new acceptance is implied. Omit --format text for JSON details.
+
+### Linux / macOS Bash equivalent
+
+Start in the extracted skill directory, independent of the earlier pm function. Each run uses a new demo directory.
+
+```bash
+python3 --version
+skill="$(pwd)"
+script="$skill/scripts/project_memory.py"
+demo="$(mktemp -d "${TMPDIR:-/tmp}/pm lifecycle.XXXXXX")"
+root="$demo/Memory"
+project="orbit-notes"
+baseline="$demo/documents-before.json"
+before="$demo/state-before.json"
+after="$demo/state-after.json"
+state="$skill/assets/examples/orbit-notes-state.json"
+later="$skill/assets/examples/orbit-notes-state-later.json"
+current="$skill/assets/examples/orbit-notes-current.json"
+entry="$skill/assets/examples/orbit-notes-entry.json"
+python3 "$script" init --root "$root" --project "$project" --title "Orbit Notes" --archive-lang en --lang en
+python3 "$script" doctor --root "$root" --project "$project" --format text --lang en
+python3 "$script" handoff --root "$root" --project "$project" --full --lang en
+python3 "$script" baseline --root "$root" --project "$project" --output "$baseline" --lang en
+python3 "$script" record-entry --root "$root" --project "$project" --input "$entry" --lang en
+```
+
+Inspect the preview. Only after explicit approval, copy the actual token into the following placeholder; skip the write if not approved.
+
+```bash
+python3 "$script" record-entry --root "$root" --project "$project" --input "$entry" --lang en --apply --expect-preview 'REPLACE_WITH_APPROVED_PREVIEW_TOKEN'
+python3 "$script" handoff --root "$root" --project "$project" --lang en
+python3 "$script" compare --root "$root" --project "$project" --baseline "$baseline" --format text --lang en
+```
+
+Then save and reconcile the two checkpoints:
+
+```bash
+python3 "$script" snapshot --root "$root" --project "$project" --input "$state" --lang en
+python3 "$script" snapshot --root "$root" --project "$project" --input "$state" --output "$before" --lang en
+python3 "$script" recover --root "$root" --project "$project" --snapshot "$before" --current "$current" --format text --lang en
+python3 "$script" snapshot --root "$root" --project "$project" --input "$later" --output "$after" --lang en
+python3 "$script" state-compare --root "$root" --project "$project" --before "$before" --after "$after" --format text --lang en
+printf '%s\n' "$skill" "$root" "$before" "$after"
+```
+
+Keep the printed paths if opening another terminal and initialize variables again with those actual paths. This demonstration never searches for real projects. Compare the output with the expectations above. Preserve real approved records and checkpoints in user-selected persistent storage rather than a temporary directory.

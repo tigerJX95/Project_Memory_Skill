@@ -1,0 +1,37 @@
+{
+  "project": "orbit-notes",
+  "version": "0.3.0-test.3",
+  "worktree": "clean",
+  "completed": [
+    "Added the keyboard-focus regression fixture.",
+    "Added a fictional local export entry point."
+  ],
+  "in_progress": [
+    "Inspecting the export result."
+  ],
+  "pending": [
+    "Windows desktop interaction has not been tested.",
+    "Confirm the exported file on the target system."
+  ],
+  "blockers": [],
+  "tests": [
+    {
+      "date": "2026-01-15",
+      "status": "offline-passed",
+      "title": "Keyboard-focus regression",
+      "version": "0.3.0-test.2",
+      "environment": "Linux, offline fixture",
+      "source": "assets/examples/window-focus-offline.log",
+      "result": "Two offline assertions passed; no native desktop interaction."
+    }
+  ],
+  "artifacts": [
+    {
+      "label": "Offline test log",
+      "reference": "assets/examples/window-focus-offline.log",
+      "sha256": "63f778a7c24ef16e68ca8a79b937e338131b01bee850908d5cd0b2c764f49022"
+    }
+  ],
+  "next_step": "Inspect the exported file before requesting Windows acceptance.",
+  "commit": "2222222222222222222222222222222222222222"
+}

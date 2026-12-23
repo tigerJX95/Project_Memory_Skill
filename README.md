@@ -9,8 +9,10 @@
 - **接手项目。** 交接只读，区分离线通过和实机通过，缺少证据就明确标出。
 - **初始化记忆库。** 在新建或空目录里生成英文或简体中文模板，不覆盖、不翻译已有档案。
 - **保存开发停点。** 用 [开发状态快照](references/cli-zh-CN.md#开发状态快照-snapshot) 另存版本、证据和下一步；不修改档案。用 [只读恢复交接](references/cli-zh-CN.md#只读恢复交接-recover) 对照当前观察，不将旧测试结果自动套到新版本。
+- **对比开发停点。** 用 [state-compare](references/cli-zh-CN.md#开发停点对比-state-compare) 比较两份已保存的同项目快照，梳理任务、测试和产物引用变化，不把记录变化当作验证结论。
 - **对比交接。** 给出同一项目的新旧库副本，或已保存的基线和新库，用只读 `compare` 查看哪些小节有变化。
 - **检查记忆库。** 交接前用只读 `doctor` 命令找出路径和索引问题。
+- **补记项目条目。** 用 [record-entry](references/cli-zh-CN.md#结构化项目条目-record-entry) 逐条预览、确认并追加进度、决策或问题，不覆盖历史。
 - **补记测试。** 先预览目标文件和完整条目，得到明确确认后才写入所选项目的 `TESTING.md`。相同证据不会重复追加。
 
 ### 快速开始
@@ -73,6 +75,21 @@ python3 ./scripts/project_memory.py handoff --root "$root" --project orbit-notes
 - **要用真实库：** 把 `$root` 对应的路径改为你自己的记忆库根目录，换成索引里的完整项目 ID，跳过 `init`。路径有空格也要保留引号。
 - **找不到项目或脚本？** 核对当前目录是否直接包含 `SKILL.md` 和 `scripts/`；库根目录是否含 `INDEX.md`；项目 ID 是否与索引一致。技能未被客户端识别时，用上述命令验证脚本，不把脚本运行成功当成客户端自动发现成功。
 
+#### 按目的选择操作
+
+| 你想做什么 | 用哪个命令 | 是否修改记忆库 |
+| --- | --- | --- |
+| 首次建空白记忆库 | `init` | 创建模板；不覆盖 |
+| 查找项目、检查结构、了解最新档案 | `projects` / `doctor` / `handoff` | 否 |
+| 保存、对比 Markdown 档案的前后变化 | `baseline` / `compare` | 否；显式指定才能另存新基线 |
+| 保存本轮开发停点 | `snapshot` | 否；显式指定才能另存新 JSON |
+| 回顾此前两个开发停点间发生的变化 | `state-compare` | 否 |
+| 结合旧快照核对当前工作区，准备接续 | `recover` | 否 |
+| 补记进展、决策、问题 | `record-entry` | 仅明确确认后的单条追加 |
+| 补记已经核实的测试证据 | `record-test` | 同上，仅 TESTING.md |
+
+首次从旧会话迁移到新会话，请按[完整接续流程](references/usage-zh-CN.md#完整接续流程)从准备目录开始；想在终端逐条跟做，可看[跨会话完整命令演练](references/cli-zh-CN.md#跨会话完整命令演练)。不要把 `baseline`、`snapshot` 和原始对话备份混为一谈。
+
 #### 接下来怎么用
 
 - **升级技能、换电脑或恢复档案：** 更新技能不是更新记忆库。保留原档案，按[升级与恢复指南](references/usage-zh-CN.md#升级与恢复)验证目录后再继续使用。
@@ -89,8 +106,10 @@ Pick up a software project in a new conversation without reconstructing what hap
 - **Resume a project.** Handoffs are read-only. The skill distinguishes an offline test pass from a live-device pass and flags missing evidence.
 - **Start a library.** Initialize a new or empty directory with English or Simplified Chinese templates. Existing archives are not overwritten or translated.
 - **Save a development checkpoint.** Use a [state snapshot](references/cli-en.md#development-state-snapshot) to record the build, evidence, and next step without editing the archive. Use [read-only recovery](references/cli-en.md#read-only-recovery-handoff) to compare current observations without transferring old acceptance.
+- **Compare checkpoints.** Use [state-compare](references/cli-en.md#checkpoint-comparison-state-compare) to review changes in recorded tasks, tests and artifact references across two saved snapshots without inferring verification.
 - **Compare handoffs.** Use read-only `compare` with two library copies or a saved baseline to identify which sections changed for one project.
 - **Check a library.** Run the read-only `doctor` command to find structural problems before a handoff.
+- **Record project entries.** Use [record-entry](references/cli-en.md#structured-project-entry-record-entry) to preview and approve one progress, decision or issue entry without overwriting history.
 - **Record a test.** Review the target and exact entry before approving a write to the selected project's `TESTING.md`. The same evidence is not recorded twice.
 
 ### Quick start
@@ -152,6 +171,21 @@ python3 ./scripts/project_memory.py handoff --root "$root" --project orbit-notes
 - `projects` should list `orbit-notes`, but it reads the index and file status only. `handoff` reads the project documents. Add `--full` to try the roadmap, decisions, and issues. The standard names define what the helper looks for, not how many files your project must contain. Custom files are not compared automatically.
 - **Use your real library:** Set the root to its absolute path, keep the quotes around paths with spaces, replace the sample project ID with the indexed one, and skip `init`.
 - **Can't find the project or helper?** Check for `SKILL.md` and `scripts/` in the working folder, `INDEX.md` at the library root, and the exact ID in the index. Running the helper directly does not verify your client's skill discovery.
+
+#### Choose the right operation
+
+| Goal | Command | Changes the archive? |
+| --- | --- | --- |
+| Create a new empty library | `init` | Creates templates; never overwrites |
+| Find project, check structure, read handoff | `projects` / `doctor` / `handoff` | No |
+| Save and compare Markdown structure/content changes | `baseline` / `compare` | No; explicit new baseline output only |
+| Save a development checkpoint | `snapshot` | No; explicit new JSON output only |
+| Review differences between two saved checkpoints | `state-compare` | No |
+| Reconcile current observations with a saved state | `recover` | No |
+| Record progress, decision or issue | `record-entry` | One append after explicit approval |
+| Record verified test evidence | `record-test` | As above, TESTING.md only |
+
+Follow the [complete continuation workflow](references/usage-en.md#complete-continuation-workflow) when switching conversations. To try each operation in a terminal, see the [end-to-end command walkthrough](references/cli-en.md#end-to-end-command-walkthrough). A baseline, snapshot and raw chat backup are different things.
 
 #### Next steps
 

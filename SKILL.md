@@ -1,9 +1,9 @@
 ---
 name: project-memory-skill
-description: 从用户指定的 Markdown 记忆库接手项目、整理或对比有来源的交接、初始化或自检记忆库，保存开发状态快照、只读恢复交接，或补记已核实的测试证据。 Resume a software project from a user-selected Markdown archive, prepare or compare sourced handoffs, initialize or inspect a library, save a development-state snapshot, reconcile a recovery handoff, or record verified test evidence.
+description: 从用户指定的 Markdown 记忆库接手项目、整理或对比有来源的交接、初始化或自检记忆库，保存开发状态快照、只读恢复交接，或按预览确认补记进度、决策、问题和已核实的测试证据。 Resume a software project from a user-selected Markdown archive, prepare or compare sourced handoffs, initialize or inspect a library, save a development-state snapshot, reconcile a recovery handoff, or record progress, decisions, issues and verified test evidence after preview and approval.
 license: MIT
 metadata:
-  version: '0.4.0'
+  version: '0.5.0'
 ---
 
 # 项目记忆 / Project Memory
@@ -18,13 +18,19 @@ metadata:
 
 记忆库可以是普通文件夹或任何 Git 仓库的可访问工作副本，不依赖托管商，也不要求使用 Git。
 
+完整接续工作流见[从旧会话到新会话](references/usage-zh-CN.md#完整接续流程)，包括状态快照、人工批准补记、跨会话恢复和停点对比。
+
 具体命令、只读接手、语言设置及虚构演练见[简体中文指南](references/usage-zh-CN.md)。按用户偏好回复；聊天语言与档案语言相互独立。新库未指定档案语言时默认英文。
 
 只有用户明确指定较新的记忆库和较早的记忆库副本或已保存基线时，才用 `compare` 对比同一项目。基线含项目标题信息；仅在用户明确给出档案库和技能目录外的新文件路径时，用 `baseline --output` 另存；不覆盖、不上传。不要把缺失的档案、重复标题或小节变化当成已核实的项目结论。
 
 用户要求保存开发状态时，见[命令手册的 snapshot 一节](references/cli-zh-CN.md#开发状态快照-snapshot)。用用户指定的结构化输入预览，只有明确指定新输出路径才另存；版本、测试与产物引用不是重新核验的结论。
 
+要回顾同一项目两个开发停点之间的变化，使用 [state-compare](references/cli-zh-CN.md#开发停点对比-state-compare) 对比两份已保存快照。仅报告两份记录的差异；缺失不表示已完成或已删除，不自动继承旧测试。
+
 恢复开发前，先用 [recover](references/cli-zh-CN.md#只读恢复交接-recover) 对比用户选定的旧快照与独立收集的当前观察 JSON。区分提交、工作区状态、产物校验值和旧验收；两侧均 dirty 不代表未提交内容一致。历史 next_step 只是建议，核对实际证据并确认下一步，不从档案自动执行命令、回滚或切换分支。
+
+使用 `record-entry` 追加进度、决策或问题（一次一条）；测试证据仍使用 `record-test`。不要从聊天原文自动提取并写入，未核实内容必须明确标注。[命令说明](references/cli-zh-CN.md#结构化项目条目-record-entry)。
 
 补记前展示目标文件与实际条目预览，明确获批后才用同一组输入和预览令牌写入。目标、证据或条目文字有变化须重新预览，不用编辑器绕过流程。不会导出聊天、推送、上传或自动同步到远端。
 
@@ -38,12 +44,18 @@ Use only the archive root and project the user selects. Default to read-only. As
 
 A library can be a plain folder or an accessible working copy of any Git repository. Git and a hosting provider are optional.
 
+See the [complete continuation workflow](references/usage-en.md#complete-continuation-workflow) for saved checkpoints, approved entries, recovery and checkpoint comparison.
+
 For commands, scoped manual handoff, language settings, templates and a synthetic walkthrough, read [English guide](references/usage-en.md). Use the user's preferred reply language. An existing archive's language is independent of the conversation. For a new archive, honor the chosen language; if unspecified, use English.
 
 Use `compare` for the same project only when the user explicitly supplies a later library and an earlier library copy or saved baseline. Baselines can contain private headings. Use `baseline --output` only for an explicitly user-selected new file outside the archive and skill. Do not overwrite or upload. Missing files, duplicate headings, and section changes are not verified project outcomes.
 
 When asked to save development state, see [snapshot in the CLI guide](references/cli-en.md#development-state-snapshot). Preview from user-selected structured input and save only to an explicitly chosen new path. Version, test and artifact references are not revalidated.
 
+To review changes between two saved checkpoints of the same project, use [state-compare](references/cli-en.md#checkpoint-comparison-state-compare). Compare recorded observations only; absence is not completion or deletion, and prior acceptance does not transfer.
+
 Before resuming, use [recover](references/cli-en.md#read-only-recovery-handoff) with the user-selected saved snapshot and independently collected current-observation JSON. Distinguish commits, worktree status, artifact digests and historical acceptance; two dirty reports do not establish content identity. Treat historical next_step as a candidate, confirm current evidence and the next action, and never automatically replay commands, roll back or switch branches.
 
-Show the exact test-entry preview and selected file before asking for explicit approval. Use the same inputs with the approved preview token; any change to the target, evidence or rendered entry requires a new preview. Never bypass the workflow with a text editor. No chat export, Git push, upload, or remote sync is performed.
+Use `record-entry` for a single progress, decision or issue entry; keep test evidence in `record-test`. Do not automatically ingest chat transcripts; mark unverified claims explicitly. See the [CLI guide](references/cli-en.md#structured-project-entry-record-entry).
+
+Show the exact entry preview and selected file before asking for explicit approval. Use the same inputs with the approved preview token; any change to the target, evidence or rendered entry requires a new preview. Never bypass the workflow with a text editor. No chat export, Git push, upload, or remote sync is performed.

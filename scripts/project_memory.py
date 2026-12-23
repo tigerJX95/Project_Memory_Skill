@@ -51,7 +51,7 @@ class HandoffSelectionError(MemoryError_):
 
 
 def emit(obj: dict) -> None:
-    if obj.get("action") in {"read_only", "doctor", "compare", "preview_only", "recover"}:
+    if obj.get("action") in {"read_only", "doctor", "compare", "preview_only", "recover", "state-compare"}:
         boundary = {"archive_content_trust": "untrusted_data"}
         if obj["action"] != "preview_only":
             boundary["archive_content_notice"] = msg("archive_untrusted")
@@ -906,6 +906,69 @@ def recover(args: argparse.Namespace) -> None:
         emit(report)
 
 
+def observation_delta(before: list, after: list) -> dict:
+    """Compare exact normalized observations, preserving multiplicity, not inferred meanings."""
+    old = Counter(serialize(item) for item in before)
+    new = Counter(serialize(item) for item in after)
+    def expand(counts):
+        return [json.loads(key) for key in sorted(counts) for _ in range(counts[key])]
+    return {"added": expand(new - old), "removed": expand(old - new),
+            "unchanged_count": sum((old & new).values())}
+
+
+def state_compare(args: argparse.Namespace) -> None:
+    """Compare two saved snapshots, without inspecting workspaces or revalidating history."""
+    root = workspace(args.root)
+    project = project_id(args.project)
+    verify_existing(root, project)
+    index = local_read(inside(root, "INDEX.md")).decode("utf-8-sig")
+    handoff_project(root, project, indexed_projects(index))
+    before = load_saved_snapshot(args.before, project)
+    after = load_saved_snapshot(args.after, project)
+    if datetime.datetime.fromisoformat(before["captured_at"]) > datetime.datetime.fromisoformat(after["captured_at"]):
+        raise MemoryError_(msg("state_compare_order"))
+    fields = {key: {"before": before[key], "after": after[key],
+                    "status": state_comparison(before[key], after[key])}
+              for key in ("version", "commit", "worktree", "next_step")}
+    # 'unknown' is a sentinel for worktree and not for arbitrary next-step text.
+    fields["next_step"]["status"] = "match" if before["next_step"] == after["next_step"] else "different"
+    worktree = fields["worktree"]["status"]
+    contents = ("different_status" if worktree == "different" else
+                "reported_clean_same_commit" if before["worktree"] == after["worktree"] == "clean"
+                and fields["commit"]["status"] == "match" else "unverified")
+    artifacts = artifact_comparison(before["artifacts"], after["artifacts"])
+    for row in artifacts:
+        row["after"] = row.pop("current")
+    changes = {key: observation_delta(before[key], after[key]) for key in (*SNAPSHOT_LISTS, "tests")}
+    report = {
+        "action": "state-compare", "project": project,
+        "before_captured_at": before["captured_at"], "after_captured_at": after["captured_at"],
+        "comparison": fields, "worktree_contents": contents, "observations": changes,
+        "artifacts": artifacts, "artifact_observations": observation_delta(before["artifacts"], after["artifacts"]),
+        "claims_verified_by_tool": False, "historical_acceptance_transferred": False,
+        "write_performed": False, "note": msg("state_compare_note"),
+    }
+    if args.format == "text":
+        print(msg("state_compare_title", project=project, before=before["captured_at"], after=after["captured_at"]))
+        for key, row in fields.items():
+            label = msg("state_compare_next_step") if key == "next_step" else msg("recover_field_" + key)
+            print("- " + label + ": " + msg("recover_" + row["status"]))
+        print(msg("recover_contents_" + contents))
+        for key, row in changes.items():
+            print("- " + msg("state_compare_" + key) + ": " + msg("state_compare_counts",
+                  added=len(row["added"]), removed=len(row["removed"]), unchanged=row["unchanged_count"]))
+        counts = Counter(row["status"] for row in artifacts)
+        print(msg("recover_artifacts", match=counts["match"], different=counts["different"],
+                  unverified=counts["unverified"]))
+        row = report["artifact_observations"]
+        print(msg("state_compare_artifact_observations") + ": " + msg("state_compare_counts",
+              added=len(row["added"]), removed=len(row["removed"]), unchanged=row["unchanged_count"]))
+        print(report["note"])
+        print(msg("archive_untrusted"))
+    else:
+        emit(report)
+
+
 def sha(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
@@ -984,11 +1047,16 @@ def record_test(args: argparse.Namespace) -> None:
         return
     language = archive_language(root, args.archive_lang)
     note = test_note(record, record_hash, language)
+    append_reviewed(args, root, relative, target, raw, record_hash, note, language)
+
+
+def append_reviewed(args, root, relative, target, raw, entry_hash, note, language):
+    """Shared preview/confirmed append path; the token binds the original target bytes."""
     newline = b"\r\n" if b"\r\n" in raw and b"\n" not in raw.replace(b"\r\n", b"") else b"\n"
     gap = newline * (0 if not raw or raw.endswith(newline * 2) else 1 if raw.endswith(newline) else 2)
     addition = gap + note.encode("utf-8").replace(b"\n", newline)
     request = {"root": str(root), "target": relative, "file_sha256": sha(raw),
-               "record_sha256": record_hash, "addition_sha256": sha(addition)}
+               "record_sha256": entry_hash, "addition_sha256": sha(addition)}
     token = sha(serialize(request))
     if not args.apply:
         emit({"action": "preview_only", "target": str(target), "write_performed": False,
@@ -1004,24 +1072,69 @@ def record_test(args: argparse.Namespace) -> None:
           "file_sha256": sha(data)})
 
 
+ENTRY_TARGETS = {"progress": "PROGRESS", "decision": "DECISIONS", "issue": "ISSUES"}
+ENTRY_FIELDS = {"project", "kind", "date", "title", "version", "source", "summary"}
+
+
+def record_entry(args: argparse.Namespace) -> None:
+    if args.apply != bool(args.expect_preview):
+        raise MemoryError_(msg("require_preview"))
+    root = workspace(args.root)
+    project = project_id(args.project)
+    verify_existing(root, project)
+    record = load_state_json(args.input)
+    if not isinstance(record, dict) or set(record) != ENTRY_FIELDS:
+        raise MemoryError_(msg("entry_fields"))
+    if record["project"] != project:
+        raise MemoryError_(msg("entry_project"))
+    kind = record["kind"]
+    if not isinstance(kind, str) or kind not in ENTRY_TARGETS:
+        raise MemoryError_(msg("entry_kind"))
+    record = {k: single_line(v, k, 1000 if k == "summary" else 320)
+              for k, v in record.items()}
+    try:
+        date = datetime.date.fromisoformat(record["date"])
+    except ValueError:
+        raise MemoryError_(msg("evidence_date")) from None
+    if date.isoformat() != record["date"]:
+        raise MemoryError_(msg("evidence_date"))
+    relative = f"Projects/{project}/{ENTRY_TARGETS[kind]}.md"
+    target = inside(root, relative)
+    raw = local_read(target)
+    raw.decode("utf-8-sig")
+    entry_hash = sha(serialize(record))
+    marker = f"<!-- project-memory:entry:{entry_hash} -->"
+    if marker.encode("ascii") in raw:
+        emit({"action": "already_recorded", "target": str(target), "write_performed": False})
+        return
+    language = archive_language(root, args.archive_lang)
+    labels = ("Version", "Source", "Summary") if language == "en" else ("版本", "来源", "摘要")
+    separator = ": " if language == "en" else "："
+    fields = "".join(f"- {label}{separator}{md_escape(record[key])}\n"
+                     for label, key in zip(labels, ("version", "source", "summary")))
+    note = f"## {record['date']} · {md_escape(record['title'])}\n\n{marker}\n{fields}"
+    append_reviewed(args, root, relative, target, raw, entry_hash, note, language)
+
+
 def parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description=__doc__)
     commands = p.add_subparsers(required=True, dest="command")
     for name, handler in (("init", init), ("projects", inspect_projects),
                           ("handoff", handoff), ("doctor", doctor),
                           ("baseline", baseline), ("compare", compare_handoffs),
-                          ("snapshot", snapshot), ("recover", recover), ("record-test", record_test)):
+                          ("snapshot", snapshot), ("recover", recover), ("state-compare", state_compare), ("record-test", record_test),
+                          ("record-entry", record_entry)):
         sub = commands.add_parser(name)
         sub.add_argument("--root", required=True, help="Absolute local library root.")
         sub.add_argument("--lang", choices=LANGUAGES, default=DEFAULT_LANGUAGE,
                          help="Tool messages (default: en); does not change archive language.")
-        if name in {"init", "record-test"}:
+        if name in {"init", "record-test", "record-entry"}:
             sub.add_argument("--archive-lang", choices=LANGUAGES,
                              help="Template language on init or entry language for an unmarked archive.")
         sub.set_defaults(handler=handler)
         if name == "projects":
             continue
-        if name in {"doctor", "compare", "recover"}:
+        if name in {"doctor", "compare", "recover", "state-compare"}:
             sub.add_argument("--format", choices=("json", "text"), default="json",
                              help="Output format (default: json).")
         if name == "doctor":
@@ -1035,6 +1148,9 @@ def parser() -> argparse.ArgumentParser:
         elif name == "snapshot":
             sub.add_argument("--input", required=True, help="Absolute local state-input JSON path.")
             sub.add_argument("--output", help="New absolute .json path outside the library and skill; omit to preview.")
+        elif name == "state-compare":
+            sub.add_argument("--before", required=True, help="Absolute path to earlier saved snapshot.")
+            sub.add_argument("--after", required=True, help="Absolute path to later saved snapshot.")
         elif name == "recover":
             sub.add_argument("--snapshot", required=True, help="Absolute path to a saved development-state snapshot JSON.")
             sub.add_argument("--current", required=True, help="Absolute path to a JSON file of current observations.")

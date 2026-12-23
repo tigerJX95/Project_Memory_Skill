@@ -1,0 +1,9 @@
+{
+  "project": "orbit-notes",
+  "kind": "progress",
+  "date": "2026-01-15",
+  "title": "导出按钮已接入",
+  "version": "0.3.0-test.2",
+  "source": "Fictional review / 虚构演练",
+  "summary": "已实现导出入口；文件内容与 Windows 实机仍待验证。"
+}
