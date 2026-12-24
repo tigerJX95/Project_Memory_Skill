@@ -13,4 +13,4 @@ Linux x86_64, Python 3.12.16; separate fictional two-check sources and database 
 - 87 installer regression tests, including 8 new checkpoint tests: pass on Linux.
 - 22 developer evaluator self-tests: pass on Linux.
 - Independent comparison above supports keeping the functional fix. This is not a 100-point score, automatic skill activation measurement, native-client acceptance, or proof of execution for a coherent fabricated history.
-- Windows-hosted CI is a separate gate; retain the PR and manual merge/publication boundary. No actual held-out routing cases used this round.
+- First hosted CI: Linux passed, Windows fixture cleanup reported six file-in-use errors because the new synthetic SQLite test connections used a transaction context but were not explicitly closed. Fixed test fixture cleanup with contextlib.closing; no runtime behavior or acceptance threshold changed. Re-run both hosted jobs before review. No actual held-out routing cases used this round.

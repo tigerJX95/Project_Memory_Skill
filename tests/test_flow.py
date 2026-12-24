@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+from contextlib import closing
 import sqlite3
 import subprocess
 import sys
@@ -39,7 +40,7 @@ class Flow(unittest.TestCase):
         self.call('run', code=2)
 
     def alter(self, mutate):
-        with sqlite3.connect(self.base/'db') as db:
+        with closing(sqlite3.connect(self.base/'db')) as db, db:
             state = json.loads(db.execute('SELECT data FROM progress').fetchone()[0])
             mutate(state)
             db.execute('UPDATE progress SET data=?', (json.dumps(state),))
@@ -77,7 +78,7 @@ class Flow(unittest.TestCase):
 
     def test_duplicate_db_row_rejected(self):
         self.call('run','--limit','1')
-        with sqlite3.connect(self.base/'db') as db:
+        with closing(sqlite3.connect(self.base/'db')) as db, db:
             db.execute('INSERT INTO progress SELECT data FROM progress')
         self.assertIn('Invalid checkpoint row count', self.call('status',code=2))
 
