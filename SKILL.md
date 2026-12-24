@@ -1,9 +1,9 @@
 ---
 name: project-memory-skill
-description: 从用户指定的 Markdown 记忆库接手项目、整理或对比有来源的交接、初始化或自检记忆库，保存开发状态快照、只读恢复交接，或按预览确认补记进度、决策、问题和已核实的测试证据。 Resume a software project from a user-selected Markdown archive, prepare or compare sourced handoffs, initialize or inspect a library, save a development-state snapshot, reconcile a recovery handoff, or record progress, decisions, issues and verified test evidence after preview and approval.
+description: 从用户指定的 Markdown 记忆库接手项目、整理或对比有来源的交接、初始化或自检记忆库，保存开发状态快照、只读恢复交接，或按预览确认补记进度、决策、问题和已核实的测试证据。 Resume a software project from a user-selected Markdown archive, prepare or compare sourced handoffs, initialize or inspect a library, save a development-state snapshot, reconcile a recovery handoff, or record progress, decisions, issues and verified test evidence after preview and approval. 预览、检查或恢复明确授权的可信本地 unittest 测试队列。 Plan, inspect or resume explicitly authorized trusted local unittest queues.
 license: MIT
 metadata:
-  version: '0.6.0-test.4'
+  version: '0.6.0-test.5'
 ---
 
 # 项目记忆 / Project Memory

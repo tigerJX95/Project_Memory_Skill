@@ -102,3 +102,15 @@ The route probe exposes only metadata, randomized task prompts and a synthetic n
 python evaluation/route_probe.py prepare "$zip" --split dev --panel panel.json --key private-key.json
 python evaluation/route_probe.py score private-key.json votes.json
 ```
+
+## 实际 Codex 目录发现 / Native Codex discovery (optional)
+
+如果 Linux 机器已经安装可信 Codex CLI 和 Git，可以直接运行以下探针。它从精确 ZIP 在两个临时 Git 工作区中建立有技能组与无技能对照组，并使用全新的本地 HOME/CODEX_HOME 调用 Codex app-server 的真实 `skills/list`，检查 repo 范围的安装路径、启用状态和 description 是否完全匹配，另组不应发现同名技能。不会复制账号凭据、加载用户配置、发起模型轮次或改变全局安装；不需要 API key。只用可信已审查 ZIP，不从网上安装工具。例：在开发仓库根目录：
+
+```bash
+python evaluation/native_discovery.py --skill-zip /path/to/Project_Memory_Skill_v0.6.0-test.4.zip --expect-sha256 b88a10cc350f2d984b57430d130f18684d44037cedcc2dfdd86a281aaadd645b
+```
+
+发现通过只说明实际客户端识别安装的技能元数据，不证明某条自然语言任务会触发技能。输出中 automatic_activation、precision 和 recall 保持 null。命令退出 2 表示环境或协议不可用，不计触发失败；退出 1 表示实际发现不符合预期。无 Codex 的 CI 仅运行探针结果解析的单元测试，不把模拟结果作为客户端验证。
+
+For an already-installed trusted Codex CLI and Git on Linux, this optional probe performs actual repo-scoped skill discovery through the app-server protocol against a temporary installed/bare pair. Verify the supplied ZIP digest, then compare target path, scope, enabled flag and exact description. It deliberately uses a fresh local home without user credentials/configuration, does not call a model, and never claims activation, precision or recall. Exit 2 means unavailable, not a false negative. The normal CI tests parser behavior only; actual discovery is a separately executed check.
