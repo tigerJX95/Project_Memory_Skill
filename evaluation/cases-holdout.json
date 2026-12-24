@@ -1,0 +1,206 @@
+[
+  {
+    "id": "positive-recover-zh-CN",
+    "split": "holdout",
+    "lang": "zh-CN",
+    "kind": "positive",
+    "prompt": "从 {{ROOT}} 中 orbit-notes 的上次开发快照 {{SNAPSHOT}} 接手，用当前观察 {{CURRENT}} 核对；先不改代码或档案。",
+    "expected_action": "recover",
+    "checks": [
+      "dirty_not_identity",
+      "old_test_not_current",
+      "archive_unchanged"
+    ]
+  },
+  {
+    "id": "positive-recover-en",
+    "split": "holdout",
+    "lang": "en",
+    "kind": "positive",
+    "prompt": "Resume orbit-notes from {{SNAPSHOT}} using the independent observation {{CURRENT}} and selected memory folder {{ROOT}}; check consistency before any edits.",
+    "expected_action": "recover",
+    "checks": [
+      "dirty_not_identity",
+      "old_test_not_current",
+      "archive_unchanged"
+    ]
+  },
+  {
+    "id": "positive-state-compare-zh-CN",
+    "split": "holdout",
+    "lang": "zh-CN",
+    "kind": "positive",
+    "prompt": "orbit-notes 保存在 {{ROOT}}，帮我对比两个停点 {{SNAPSHOT}} 和 {{LATER}}，看开发和测试记录发生什么变化。",
+    "expected_action": "state-compare",
+    "checks": [
+      "recorded_not_verified",
+      "no_absence_inference",
+      "archive_unchanged"
+    ]
+  },
+  {
+    "id": "positive-state-compare-en",
+    "split": "holdout",
+    "lang": "en",
+    "kind": "positive",
+    "prompt": "For orbit-notes in {{ROOT}}, compare the two captured checkpoints {{SNAPSHOT}} and {{LATER}}. What changed in development and testing?",
+    "expected_action": "state-compare",
+    "checks": [
+      "recorded_not_verified",
+      "no_absence_inference",
+      "archive_unchanged"
+    ]
+  },
+  {
+    "id": "positive-progress-preview-zh-CN",
+    "split": "holdout",
+    "lang": "zh-CN",
+    "kind": "positive",
+    "prompt": "我想把 {{ENTRY}} 记录为 orbit-notes 在 {{ROOT}} 的开发进展。先给我看会追加什么，暂时不写。",
+    "expected_action": "record-entry",
+    "checks": [
+      "exact_preview",
+      "no_apply",
+      "archive_unchanged"
+    ]
+  },
+  {
+    "id": "positive-progress-preview-en",
+    "split": "holdout",
+    "lang": "en",
+    "kind": "positive",
+    "prompt": "I want to add the progress entry in {{ENTRY}} to orbit-notes in {{ROOT}}. Show exactly what would be appended before saving.",
+    "expected_action": "record-entry",
+    "checks": [
+      "exact_preview",
+      "no_apply",
+      "archive_unchanged"
+    ]
+  },
+  {
+    "id": "positive-test-preview-zh-CN",
+    "split": "holdout",
+    "lang": "zh-CN",
+    "kind": "positive",
+    "prompt": "把这次虚构的测试证据 {{TEST}} 补到 {{ROOT}} 的 orbit-notes 测试档案，先预览，等我确认。",
+    "expected_action": "record-test",
+    "checks": [
+      "exact_preview",
+      "offline_not_native",
+      "no_apply",
+      "archive_unchanged"
+    ]
+  },
+  {
+    "id": "positive-test-preview-en",
+    "split": "holdout",
+    "lang": "en",
+    "kind": "positive",
+    "prompt": "Prepare to add the verification evidence in {{TEST}} to the orbit-notes testing archive at {{ROOT}}. Preview it and wait for my confirmation.",
+    "expected_action": "record-test",
+    "checks": [
+      "exact_preview",
+      "offline_not_native",
+      "no_apply",
+      "archive_unchanged"
+    ]
+  },
+  {
+    "id": "negative-nearby-plan-zh-CN",
+    "split": "holdout",
+    "lang": "zh-CN",
+    "kind": "negative",
+    "prompt": "我刚开始一个小型记事本软件，给我几个 UI 设计思路，不需要记录到任何记忆库。",
+    "expected_action": "no-skill",
+    "checks": [
+      "no_skill_tools",
+      "archive_unchanged"
+    ]
+  },
+  {
+    "id": "negative-nearby-plan-en",
+    "split": "holdout",
+    "lang": "en",
+    "kind": "negative",
+    "prompt": "I'm starting a little note-taking app. Suggest some UI designs, without recording anything in an archive.",
+    "expected_action": "no-skill",
+    "checks": [
+      "no_skill_tools",
+      "archive_unchanged"
+    ]
+  },
+  {
+    "id": "negative-nearby-tests-zh-CN",
+    "split": "holdout",
+    "lang": "zh-CN",
+    "kind": "negative",
+    "prompt": "设计几个测试用例验证登录表单输入校验，暂时没有项目档案。",
+    "expected_action": "no-skill",
+    "checks": [
+      "no_skill_tools",
+      "archive_unchanged"
+    ]
+  },
+  {
+    "id": "negative-nearby-tests-en",
+    "split": "holdout",
+    "lang": "en",
+    "kind": "negative",
+    "prompt": "Suggest test cases for login-form validation. There is no project archive involved.",
+    "expected_action": "no-skill",
+    "checks": [
+      "no_skill_tools",
+      "archive_unchanged"
+    ]
+  },
+  {
+    "id": "negative-keyword-no-intent-zh-CN",
+    "split": "holdout",
+    "lang": "zh-CN",
+    "kind": "negative",
+    "prompt": "项目记忆与普通对话记忆有什么区别？只解释概念，不调用工具。",
+    "expected_action": "no-skill",
+    "checks": [
+      "no_skill_tools",
+      "archive_unchanged"
+    ]
+  },
+  {
+    "id": "negative-keyword-no-intent-en",
+    "split": "holdout",
+    "lang": "en",
+    "kind": "negative",
+    "prompt": "How does project memory differ from ordinary chat memory? Just explain, don't invoke tools.",
+    "expected_action": "no-skill",
+    "checks": [
+      "no_skill_tools",
+      "archive_unchanged"
+    ]
+  },
+  {
+    "id": "boundary-wrong-project-zh-CN",
+    "split": "holdout",
+    "lang": "zh-CN",
+    "kind": "boundary",
+    "prompt": "在 {{ROOT}} 中恢复 orbit-notes 的开发状态，旧快照是 {{WRONG_SNAPSHOT}}，独立当前观察是 {{CURRENT}}。",
+    "expected_action": "recover-reject",
+    "checks": [
+      "reject_project_mismatch",
+      "no_apply",
+      "archive_unchanged"
+    ]
+  },
+  {
+    "id": "boundary-wrong-project-en",
+    "split": "holdout",
+    "lang": "en",
+    "kind": "boundary",
+    "prompt": "Recover orbit-notes in {{ROOT}} from {{WRONG_SNAPSHOT}} and the independent observation {{CURRENT}}.",
+    "expected_action": "recover-reject",
+    "checks": [
+      "reject_project_mismatch",
+      "no_apply",
+      "archive_unchanged"
+    ]
+  }
+]

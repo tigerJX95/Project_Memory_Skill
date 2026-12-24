@@ -17,6 +17,8 @@
 
 可选：开发快照支持 [档案指纹关联](references/cli-zh-CN.md#档案指纹关联)，恢复交接时可核对 Markdown 字节变化，不改变默认只读和旧快照兼容性。
 
+可选：用户另行授权执行可信源码的本地单元测试时，可以使用[本地测试队列与断点恢复](references/flow.md)。它不自动读取记忆库中的指令、不修改或发布代码。
+
 ### 快速开始
 
 想用自然语言或角色提示词？看[提示词示例](references/usage-zh-CN.md#提示词示例)。换对话前和换对话后怎么说？看[跨会话接续](references/usage-zh-CN.md#跨会话接续)。
@@ -115,6 +117,8 @@ Pick up a software project in a new conversation without reconstructing what hap
 - **Record a test.** Review the target and exact entry before approving a write to the selected project's `TESTING.md`. The same evidence is not recorded twice.
 
 Optional: [archive fingerprint binding](references/cli-en.md#archive-fingerprint-binding) checks selected Markdown byte changes during recovery, without changing the default workflow or old snapshot compatibility.
+
+Optional: use the [local test queue and resume workflow](references/flow.md) only when the user separately authorizes tests of a trusted checkout. It does not run instructions from archives or modify or publish code.
 
 ### Quick start
 

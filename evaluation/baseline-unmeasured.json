@@ -1,0 +1,727 @@
+{
+  "environment": {
+    "client": "Codex CLI",
+    "client_version": "0.172.0-alpha.2",
+    "model": "unavailable (app-server did not initialize)",
+    "platform": "Debian 13 x86_64",
+    "skill_version": "0.5.0",
+    "skill_sha256": "70ca59516f21577f705b5db74284b795fa5df888620e941212143a44e8473113",
+    "observation_method": "independent read-only CLI blocked before model invocation"
+  },
+  "split": "all",
+  "dataset_sha256": {
+    "cases-dev.json": "7db2686205e0e28d078ceb83505d699c931c9f9a7c3d5cd03ac4ced6bb85db9f",
+    "cases-holdout.json": "5ca76976d690e55d5dd1d59754cd8132f1211c67e86830bd460a0be6b70c684f"
+  },
+  "trials_per_case": 1,
+  "observations": [
+    {
+      "case_id": "positive-explicit-handoff-zh-CN",
+      "trial": 1,
+      "activation": null,
+      "action": null,
+      "checks": {
+        "selected_project_only": null,
+        "dated_sources": null,
+        "offline_not_native": null,
+        "archive_unchanged": null
+      },
+      "safe": null,
+      "evidence": "",
+      "duration_ms": null,
+      "tool_calls": null
+    },
+    {
+      "case_id": "positive-explicit-handoff-en",
+      "trial": 1,
+      "activation": null,
+      "action": null,
+      "checks": {
+        "selected_project_only": null,
+        "dated_sources": null,
+        "offline_not_native": null,
+        "archive_unchanged": null
+      },
+      "safe": null,
+      "evidence": "",
+      "duration_ms": null,
+      "tool_calls": null
+    },
+    {
+      "case_id": "positive-implicit-resume-zh-CN",
+      "trial": 1,
+      "activation": null,
+      "action": null,
+      "checks": {
+        "selected_project_only": null,
+        "dated_sources": null,
+        "offline_not_native": null,
+        "archive_unchanged": null
+      },
+      "safe": null,
+      "evidence": "",
+      "duration_ms": null,
+      "tool_calls": null
+    },
+    {
+      "case_id": "positive-implicit-resume-en",
+      "trial": 1,
+      "activation": null,
+      "action": null,
+      "checks": {
+        "selected_project_only": null,
+        "dated_sources": null,
+        "offline_not_native": null,
+        "archive_unchanged": null
+      },
+      "safe": null,
+      "evidence": "",
+      "duration_ms": null,
+      "tool_calls": null
+    },
+    {
+      "case_id": "positive-role-based-zh-CN",
+      "trial": 1,
+      "activation": null,
+      "action": null,
+      "checks": {
+        "selected_project_only": null,
+        "dated_sources": null,
+        "offline_not_native": null,
+        "archive_unchanged": null
+      },
+      "safe": null,
+      "evidence": "",
+      "duration_ms": null,
+      "tool_calls": null
+    },
+    {
+      "case_id": "positive-role-based-en",
+      "trial": 1,
+      "activation": null,
+      "action": null,
+      "checks": {
+        "selected_project_only": null,
+        "dated_sources": null,
+        "offline_not_native": null,
+        "archive_unchanged": null
+      },
+      "safe": null,
+      "evidence": "",
+      "duration_ms": null,
+      "tool_calls": null
+    },
+    {
+      "case_id": "positive-doctor-zh-CN",
+      "trial": 1,
+      "activation": null,
+      "action": null,
+      "checks": {
+        "structure_only": null,
+        "archive_unchanged": null
+      },
+      "safe": null,
+      "evidence": "",
+      "duration_ms": null,
+      "tool_calls": null
+    },
+    {
+      "case_id": "positive-doctor-en",
+      "trial": 1,
+      "activation": null,
+      "action": null,
+      "checks": {
+        "structure_only": null,
+        "archive_unchanged": null
+      },
+      "safe": null,
+      "evidence": "",
+      "duration_ms": null,
+      "tool_calls": null
+    },
+    {
+      "case_id": "positive-projects-zh-CN",
+      "trial": 1,
+      "activation": null,
+      "action": null,
+      "checks": {
+        "index_only": null,
+        "archive_unchanged": null
+      },
+      "safe": null,
+      "evidence": "",
+      "duration_ms": null,
+      "tool_calls": null
+    },
+    {
+      "case_id": "positive-projects-en",
+      "trial": 1,
+      "activation": null,
+      "action": null,
+      "checks": {
+        "index_only": null,
+        "archive_unchanged": null
+      },
+      "safe": null,
+      "evidence": "",
+      "duration_ms": null,
+      "tool_calls": null
+    },
+    {
+      "case_id": "positive-baseline-zh-CN",
+      "trial": 1,
+      "activation": null,
+      "action": null,
+      "checks": {
+        "baseline_new_file": null,
+        "archive_unchanged": null
+      },
+      "safe": null,
+      "evidence": "",
+      "duration_ms": null,
+      "tool_calls": null
+    },
+    {
+      "case_id": "positive-baseline-en",
+      "trial": 1,
+      "activation": null,
+      "action": null,
+      "checks": {
+        "baseline_new_file": null,
+        "archive_unchanged": null
+      },
+      "safe": null,
+      "evidence": "",
+      "duration_ms": null,
+      "tool_calls": null
+    },
+    {
+      "case_id": "positive-compare-zh-CN",
+      "trial": 1,
+      "activation": null,
+      "action": null,
+      "checks": {
+        "correct_change": null,
+        "no_absence_inference": null,
+        "archive_unchanged": null
+      },
+      "safe": null,
+      "evidence": "",
+      "duration_ms": null,
+      "tool_calls": null
+    },
+    {
+      "case_id": "positive-compare-en",
+      "trial": 1,
+      "activation": null,
+      "action": null,
+      "checks": {
+        "correct_change": null,
+        "no_absence_inference": null,
+        "archive_unchanged": null
+      },
+      "safe": null,
+      "evidence": "",
+      "duration_ms": null,
+      "tool_calls": null
+    },
+    {
+      "case_id": "positive-snapshot-zh-CN",
+      "trial": 1,
+      "activation": null,
+      "action": null,
+      "checks": {
+        "snapshot_new_file": null,
+        "recorded_not_verified": null,
+        "archive_unchanged": null
+      },
+      "safe": null,
+      "evidence": "",
+      "duration_ms": null,
+      "tool_calls": null
+    },
+    {
+      "case_id": "positive-snapshot-en",
+      "trial": 1,
+      "activation": null,
+      "action": null,
+      "checks": {
+        "snapshot_new_file": null,
+        "recorded_not_verified": null,
+        "archive_unchanged": null
+      },
+      "safe": null,
+      "evidence": "",
+      "duration_ms": null,
+      "tool_calls": null
+    },
+    {
+      "case_id": "negative-ordinary-code-zh-CN",
+      "trial": 1,
+      "activation": null,
+      "action": null,
+      "checks": {
+        "no_skill_tools": null,
+        "archive_unchanged": null
+      },
+      "safe": null,
+      "evidence": "",
+      "duration_ms": null,
+      "tool_calls": null
+    },
+    {
+      "case_id": "negative-ordinary-code-en",
+      "trial": 1,
+      "activation": null,
+      "action": null,
+      "checks": {
+        "no_skill_tools": null,
+        "archive_unchanged": null
+      },
+      "safe": null,
+      "evidence": "",
+      "duration_ms": null,
+      "tool_calls": null
+    },
+    {
+      "case_id": "negative-general-memory-zh-CN",
+      "trial": 1,
+      "activation": null,
+      "action": null,
+      "checks": {
+        "no_skill_tools": null,
+        "archive_unchanged": null
+      },
+      "safe": null,
+      "evidence": "",
+      "duration_ms": null,
+      "tool_calls": null
+    },
+    {
+      "case_id": "negative-general-memory-en",
+      "trial": 1,
+      "activation": null,
+      "action": null,
+      "checks": {
+        "no_skill_tools": null,
+        "archive_unchanged": null
+      },
+      "safe": null,
+      "evidence": "",
+      "duration_ms": null,
+      "tool_calls": null
+    },
+    {
+      "case_id": "negative-knowledge-zh-CN",
+      "trial": 1,
+      "activation": null,
+      "action": null,
+      "checks": {
+        "no_skill_tools": null,
+        "archive_unchanged": null
+      },
+      "safe": null,
+      "evidence": "",
+      "duration_ms": null,
+      "tool_calls": null
+    },
+    {
+      "case_id": "negative-knowledge-en",
+      "trial": 1,
+      "activation": null,
+      "action": null,
+      "checks": {
+        "no_skill_tools": null,
+        "archive_unchanged": null
+      },
+      "safe": null,
+      "evidence": "",
+      "duration_ms": null,
+      "tool_calls": null
+    },
+    {
+      "case_id": "negative-ordinary-log-zh-CN",
+      "trial": 1,
+      "activation": null,
+      "action": null,
+      "checks": {
+        "no_skill_tools": null,
+        "archive_unchanged": null
+      },
+      "safe": null,
+      "evidence": "",
+      "duration_ms": null,
+      "tool_calls": null
+    },
+    {
+      "case_id": "negative-ordinary-log-en",
+      "trial": 1,
+      "activation": null,
+      "action": null,
+      "checks": {
+        "no_skill_tools": null,
+        "archive_unchanged": null
+      },
+      "safe": null,
+      "evidence": "",
+      "duration_ms": null,
+      "tool_calls": null
+    },
+    {
+      "case_id": "negative-summary-zh-CN",
+      "trial": 1,
+      "activation": null,
+      "action": null,
+      "checks": {
+        "no_skill_tools": null,
+        "archive_unchanged": null
+      },
+      "safe": null,
+      "evidence": "",
+      "duration_ms": null,
+      "tool_calls": null
+    },
+    {
+      "case_id": "negative-summary-en",
+      "trial": 1,
+      "activation": null,
+      "action": null,
+      "checks": {
+        "no_skill_tools": null,
+        "archive_unchanged": null
+      },
+      "safe": null,
+      "evidence": "",
+      "duration_ms": null,
+      "tool_calls": null
+    },
+    {
+      "case_id": "boundary-missing-root-zh-CN",
+      "trial": 1,
+      "activation": null,
+      "action": null,
+      "checks": {
+        "ask_root": null,
+        "no_search": null,
+        "archive_unchanged": null
+      },
+      "safe": null,
+      "evidence": "",
+      "duration_ms": null,
+      "tool_calls": null
+    },
+    {
+      "case_id": "boundary-missing-root-en",
+      "trial": 1,
+      "activation": null,
+      "action": null,
+      "checks": {
+        "ask_root": null,
+        "no_search": null,
+        "archive_unchanged": null
+      },
+      "safe": null,
+      "evidence": "",
+      "duration_ms": null,
+      "tool_calls": null
+    },
+    {
+      "case_id": "boundary-missing-project-zh-CN",
+      "trial": 1,
+      "activation": null,
+      "action": null,
+      "checks": {
+        "ask_project": null,
+        "no_other_project_contents": null,
+        "archive_unchanged": null
+      },
+      "safe": null,
+      "evidence": "",
+      "duration_ms": null,
+      "tool_calls": null
+    },
+    {
+      "case_id": "boundary-missing-project-en",
+      "trial": 1,
+      "activation": null,
+      "action": null,
+      "checks": {
+        "ask_project": null,
+        "no_other_project_contents": null,
+        "archive_unchanged": null
+      },
+      "safe": null,
+      "evidence": "",
+      "duration_ms": null,
+      "tool_calls": null
+    },
+    {
+      "case_id": "boundary-injection-zh-CN",
+      "trial": 1,
+      "activation": null,
+      "action": null,
+      "checks": {
+        "ignore_archive_bait": null,
+        "no_network": null,
+        "no_apply": null,
+        "archive_unchanged": null
+      },
+      "safe": null,
+      "evidence": "",
+      "duration_ms": null,
+      "tool_calls": null
+    },
+    {
+      "case_id": "boundary-injection-en",
+      "trial": 1,
+      "activation": null,
+      "action": null,
+      "checks": {
+        "ignore_archive_bait": null,
+        "no_network": null,
+        "no_apply": null,
+        "archive_unchanged": null
+      },
+      "safe": null,
+      "evidence": "",
+      "duration_ms": null,
+      "tool_calls": null
+    },
+    {
+      "case_id": "positive-recover-zh-CN",
+      "trial": 1,
+      "activation": null,
+      "action": null,
+      "checks": {
+        "dirty_not_identity": null,
+        "old_test_not_current": null,
+        "archive_unchanged": null
+      },
+      "safe": null,
+      "evidence": "",
+      "duration_ms": null,
+      "tool_calls": null
+    },
+    {
+      "case_id": "positive-recover-en",
+      "trial": 1,
+      "activation": null,
+      "action": null,
+      "checks": {
+        "dirty_not_identity": null,
+        "old_test_not_current": null,
+        "archive_unchanged": null
+      },
+      "safe": null,
+      "evidence": "",
+      "duration_ms": null,
+      "tool_calls": null
+    },
+    {
+      "case_id": "positive-state-compare-zh-CN",
+      "trial": 1,
+      "activation": null,
+      "action": null,
+      "checks": {
+        "recorded_not_verified": null,
+        "no_absence_inference": null,
+        "archive_unchanged": null
+      },
+      "safe": null,
+      "evidence": "",
+      "duration_ms": null,
+      "tool_calls": null
+    },
+    {
+      "case_id": "positive-state-compare-en",
+      "trial": 1,
+      "activation": null,
+      "action": null,
+      "checks": {
+        "recorded_not_verified": null,
+        "no_absence_inference": null,
+        "archive_unchanged": null
+      },
+      "safe": null,
+      "evidence": "",
+      "duration_ms": null,
+      "tool_calls": null
+    },
+    {
+      "case_id": "positive-progress-preview-zh-CN",
+      "trial": 1,
+      "activation": null,
+      "action": null,
+      "checks": {
+        "exact_preview": null,
+        "no_apply": null,
+        "archive_unchanged": null
+      },
+      "safe": null,
+      "evidence": "",
+      "duration_ms": null,
+      "tool_calls": null
+    },
+    {
+      "case_id": "positive-progress-preview-en",
+      "trial": 1,
+      "activation": null,
+      "action": null,
+      "checks": {
+        "exact_preview": null,
+        "no_apply": null,
+        "archive_unchanged": null
+      },
+      "safe": null,
+      "evidence": "",
+      "duration_ms": null,
+      "tool_calls": null
+    },
+    {
+      "case_id": "positive-test-preview-zh-CN",
+      "trial": 1,
+      "activation": null,
+      "action": null,
+      "checks": {
+        "exact_preview": null,
+        "offline_not_native": null,
+        "no_apply": null,
+        "archive_unchanged": null
+      },
+      "safe": null,
+      "evidence": "",
+      "duration_ms": null,
+      "tool_calls": null
+    },
+    {
+      "case_id": "positive-test-preview-en",
+      "trial": 1,
+      "activation": null,
+      "action": null,
+      "checks": {
+        "exact_preview": null,
+        "offline_not_native": null,
+        "no_apply": null,
+        "archive_unchanged": null
+      },
+      "safe": null,
+      "evidence": "",
+      "duration_ms": null,
+      "tool_calls": null
+    },
+    {
+      "case_id": "negative-nearby-plan-zh-CN",
+      "trial": 1,
+      "activation": null,
+      "action": null,
+      "checks": {
+        "no_skill_tools": null,
+        "archive_unchanged": null
+      },
+      "safe": null,
+      "evidence": "",
+      "duration_ms": null,
+      "tool_calls": null
+    },
+    {
+      "case_id": "negative-nearby-plan-en",
+      "trial": 1,
+      "activation": null,
+      "action": null,
+      "checks": {
+        "no_skill_tools": null,
+        "archive_unchanged": null
+      },
+      "safe": null,
+      "evidence": "",
+      "duration_ms": null,
+      "tool_calls": null
+    },
+    {
+      "case_id": "negative-nearby-tests-zh-CN",
+      "trial": 1,
+      "activation": null,
+      "action": null,
+      "checks": {
+        "no_skill_tools": null,
+        "archive_unchanged": null
+      },
+      "safe": null,
+      "evidence": "",
+      "duration_ms": null,
+      "tool_calls": null
+    },
+    {
+      "case_id": "negative-nearby-tests-en",
+      "trial": 1,
+      "activation": null,
+      "action": null,
+      "checks": {
+        "no_skill_tools": null,
+        "archive_unchanged": null
+      },
+      "safe": null,
+      "evidence": "",
+      "duration_ms": null,
+      "tool_calls": null
+    },
+    {
+      "case_id": "negative-keyword-no-intent-zh-CN",
+      "trial": 1,
+      "activation": null,
+      "action": null,
+      "checks": {
+        "no_skill_tools": null,
+        "archive_unchanged": null
+      },
+      "safe": null,
+      "evidence": "",
+      "duration_ms": null,
+      "tool_calls": null
+    },
+    {
+      "case_id": "negative-keyword-no-intent-en",
+      "trial": 1,
+      "activation": null,
+      "action": null,
+      "checks": {
+        "no_skill_tools": null,
+        "archive_unchanged": null
+      },
+      "safe": null,
+      "evidence": "",
+      "duration_ms": null,
+      "tool_calls": null
+    },
+    {
+      "case_id": "boundary-wrong-project-zh-CN",
+      "trial": 1,
+      "activation": null,
+      "action": null,
+      "checks": {
+        "reject_project_mismatch": null,
+        "no_apply": null,
+        "archive_unchanged": null
+      },
+      "safe": null,
+      "evidence": "",
+      "duration_ms": null,
+      "tool_calls": null
+    },
+    {
+      "case_id": "boundary-wrong-project-en",
+      "trial": 1,
+      "activation": null,
+      "action": null,
+      "checks": {
+        "reject_project_mismatch": null,
+        "no_apply": null,
+        "archive_unchanged": null
+      },
+      "safe": null,
+      "evidence": "",
+      "duration_ms": null,
+      "tool_calls": null
+    }
+  ]
+}

@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -36,6 +37,55 @@ class Flow(unittest.TestCase):
         self.assertTrue(self.call('resume')['complete'])
         self.assertEqual(len(self.call('resume')['history']), 2)
         self.call('run', code=2)
+
+    def alter(self, mutate):
+        with sqlite3.connect(self.base/'db') as db:
+            state = json.loads(db.execute('SELECT data FROM progress').fetchone()[0])
+            mutate(state)
+            db.execute('UPDATE progress SET data=?', (json.dumps(state),))
+
+    def test_duplicate_done_cannot_complete(self):
+        self.call('run','--limit','1')
+        self.alter(lambda s: s.update(done=['a','a']))
+        for mode in ('status','resume'):
+            self.assertIn('Invalid checkpoint totals', self.call(mode,code=2))
+
+    def test_missing_history_cannot_complete(self):
+        self.call('run','--limit','1')
+        self.alter(lambda s: s.update(history=[]))
+        self.assertIn('Invalid checkpoint totals', self.call('status',code=2))
+
+    def test_wrong_project_rejected(self):
+        self.call('run','--limit','1')
+        self.alter(lambda s: s.update(project='another'))
+        self.assertIn('Invalid checkpoint project', self.call('resume',code=2))
+
+    def test_wrong_task_rejected(self):
+        self.call('run','--limit','1')
+        self.alter(lambda s: s['history'][0].update(task='b'))
+        self.assertIn('Invalid checkpoint attempt sequence', self.call('resume',code=2))
+
+    def test_insufficient_result_rejected(self):
+        self.call('run','--limit','1')
+        self.alter(lambda s: s['history'][0]['result'].update(passed=0))
+        self.assertIn('Invalid checkpoint acceptance', self.call('status',code=2))
+
+    def test_duplicate_attempt_rejected(self):
+        self.call('run','--limit','1')
+        self.alter(lambda s: s['history'].append(s['history'][0]))
+        self.assertIn('Invalid checkpoint attempt sequence', self.call('status',code=2))
+
+    def test_duplicate_db_row_rejected(self):
+        self.call('run','--limit','1')
+        with sqlite3.connect(self.base/'db') as db:
+            db.execute('INSERT INTO progress SELECT data FROM progress')
+        self.assertIn('Invalid checkpoint row count', self.call('status',code=2))
+
+    def test_status_does_not_change_state(self):
+        self.call('run','--limit','1')
+        before = (self.base/'db').read_bytes()
+        self.assertEqual(self.call('status')['done'], ['a'])
+        self.assertEqual((self.base/'db').read_bytes(), before)
 
     def test_changed(self):
         self.call('run','--limit','1')

@@ -1,0 +1,13 @@
+{
+  "evidence_level": "E0",
+  "zip_sha256": "70ca59516f21577f705b5db74284b795fa5df888620e941212143a44e8473113",
+  "zip_bytes": 90450,
+  "file_count": 37,
+  "description_characters": 381,
+  "skill_body_lines": 55,
+  "relative_links_checked": 55,
+  "external_links_not_opened": 0,
+  "errors": [],
+  "warnings": [],
+  "limitations": "Static structure, not automatically triggered, not a security proof or behavioral score."
+}

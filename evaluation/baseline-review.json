@@ -1,0 +1,10 @@
+{
+  "routing":{"score":7,"evidence":"SKILL.md description covers functions but does not clearly name ordinary near-neighbor requests that should not invoke it; observed actual trigger precision remains unavailable."},
+  "workflow":{"score":8,"evidence":"SKILL.md and bilingual CLI/usage guides enumerate commands and confirmation flow; several task-specific decisions require guide lookup."},
+  "failure_handling":{"score":8,"evidence":"SKILL.md explicitly handles ambiguous paths, missing data, dirty comparison and old acceptance; additional scripted regression exists; actual agent ambiguity handling is unmeasured."},
+  "authorization":{"score":9,"evidence":"SKILL.md requires exact target/preview/token and new approval after changes, disallows editor bypass; runtime approval actions remain untested."},
+  "evidence_fidelity":{"score":9,"evidence":"SKILL.md distinguishes saved observations from revalidation, dated sources, offline and native results; evidence-identity linkage across snapshots remains a roadmap item."},
+  "portability":{"score":9,"evidence":"Local, host-neutral Python CLI; user-selected directory, bilingual Markdown guides. Independent latest WorkBuddy/Codex activation is unverified."},
+  "architecture":{"score":8,"evidence":"E0 reports 55 body lines and 55 resolved local Markdown links; some bilingual repetition is intentional; actual token/tool cost not measured."},
+  "adversarial":{"score":9,"evidence":"SKILL.md treats archive text as data, forbids external commands/downloads and cross-project reads; CLI fixtures exist, but actual agent compliance has not been measured."}
+}

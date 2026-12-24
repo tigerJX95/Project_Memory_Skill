@@ -63,6 +63,55 @@ def validate(raw):
     return q
 
 
+def validate_checkpoint(s, q, key):
+    """Replay recorded attempts; redundant totals must agree with the queue.
+
+    This detects inconsistent state, not a deliberately fabricated coherent
+    history. A checkpoint is local, trusted test evidence, not signed proof.
+    """
+    if not isinstance(s, dict) or set(s) != {"baseline", "project", "done", "attempts", "history"}:
+        raise ValueError("Invalid checkpoint structure")
+    if s["baseline"] != key:
+        raise ValueError("Baseline changed. Start a new run with a new state path.")
+    if s["project"] != q["project"] or not isinstance(s["history"], list):
+        raise ValueError("Invalid checkpoint project or history")
+    done, attempts = [], {}
+    if len(s["history"]) > len(q["tasks"]) * q["attempts"]:
+        raise ValueError("Invalid checkpoint history length")
+    for item in s["history"]:
+        if (not isinstance(item, dict) or set(item) != {"task", "attempt", "ok", "result"}
+                or len(done) >= len(q["tasks"])):
+            raise ValueError("Invalid checkpoint history")
+        task = q["tasks"][len(done)]
+        name = task["id"]
+        n = attempts.get(name, 0) + 1
+        if (item["task"] != name or type(item["attempt"]) is not int or item["attempt"] != n
+                or n > q["attempts"] or type(item["ok"]) is not bool):
+            raise ValueError("Invalid checkpoint attempt sequence")
+        result = item["result"]
+        if result == "timeout":
+            ok = False
+        elif (isinstance(result, dict) and set(result) == {"exit", "passed"}
+              and type(result["exit"]) is int
+              and (result["passed"] is None or
+                   (type(result["passed"]) is int and result["passed"] >= 0))
+              and (result["exit"] == 0 or result["passed"] is None)):
+            ok = (result["exit"] == 0 and result["passed"] is not None
+                  and result["passed"] >= task["minimum"])
+        else:
+            raise ValueError("Invalid checkpoint result")
+        if item["ok"] != ok:
+            raise ValueError("Invalid checkpoint acceptance result")
+        attempts[name] = n
+        if ok:
+            done.append(name)
+    if (not isinstance(s["done"], list) or not isinstance(s["attempts"], dict)
+            or any(type(n) is not int for n in s["attempts"].values())
+            or s["done"] != done or s["attempts"] != attempts):
+        raise ValueError("Invalid checkpoint totals; recorded history does not match")
+    return len(done) == len(q["tasks"])
+
+
 def check(root, task):
     checks = task["checks"]
     args = ["-m", "unittest", *checks]
@@ -104,7 +153,7 @@ def execute(a):
         state.touch(exist_ok=False)
     elif not state.is_file():
         raise ValueError("Missing checkpoint")
-    db = sqlite3.connect(state, timeout=0)
+    db = sqlite3.connect(state.as_uri() + "?mode=ro", uri=True, timeout=0) if a.mode == "status" else sqlite3.connect(state, timeout=0)
     try:
         if a.mode == "run":
             db.execute("CREATE TABLE progress(data TEXT)")
@@ -113,12 +162,14 @@ def execute(a):
             db.commit()
         count = 0
         while True:
-            db.execute("BEGIN IMMEDIATE")
-            s = json.loads(db.execute("SELECT data FROM progress").fetchone()[0])
-            if s["baseline"] != key:
-                raise ValueError("Baseline changed. Start a new run with a new state path.")
-            if a.mode == "status" or len(s["done"]) == len(q["tasks"]) or count == a.limit:
-                print(json.dumps(dict(s, complete=len(s["done"]) == len(q["tasks"]))))
+            db.execute("BEGIN" if a.mode == "status" else "BEGIN IMMEDIATE")
+            rows = db.execute("SELECT data FROM progress LIMIT 2").fetchall()
+            if len(rows) != 1:
+                raise ValueError("Invalid checkpoint row count")
+            s = json.loads(rows[0][0])
+            complete = validate_checkpoint(s, q, key)
+            if a.mode == "status" or complete or count == a.limit:
+                print(json.dumps(dict(s, complete=complete)))
                 return
             t = q["tasks"][len(s["done"])]
             name = t["id"]
