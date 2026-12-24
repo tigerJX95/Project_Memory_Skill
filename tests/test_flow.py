@@ -1,0 +1,63 @@
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+cli = Path(__file__).resolve().parents[1] / 'scripts/project_memory.py'
+
+
+class Flow(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.base = Path(temp.name)
+        folder = self.base / 'source/tests'
+        folder.mkdir(parents=True)
+        (folder / '__init__.py').touch()
+        self.file = folder / 'test_case.py'
+        self.file.write_text('import unittest\nclass Case(unittest.TestCase):\n def test_ok(self): pass\n')
+        self.tasks = [dict(id=i, minimum=1, checks=['tests.test_case'], timeout=10) for i in 'ab']
+
+    def call(self, mode, *args, code=0):
+        (self.base/'q').write_text(json.dumps(dict(project='demo', attempts=2, tasks=self.tasks)))
+        p = subprocess.run([sys.executable, '-B', str(cli), 'flow', mode, '--source', 'source',
+                            '--queue', 'q', '--state', 'db', *args], cwd=self.base,
+                           capture_output=True, text=True)
+        self.assertEqual(p.returncode, code, p.stderr)
+        return json.loads(p.stdout.splitlines()[-1]) if code == 0 else p.stderr
+
+    def test_resume(self):
+        self.call('plan')
+        self.assertFalse((self.base/'db').exists())
+        self.assertFalse(self.call('run','--limit','1')['complete'])
+        self.assertEqual(self.call('status')['done'], ['a'])
+        self.assertTrue(self.call('resume')['complete'])
+        self.assertEqual(len(self.call('resume')['history']), 2)
+        self.call('run', code=2)
+
+    def test_changed(self):
+        self.call('run','--limit','1')
+        self.file.write_text('')
+        self.assertIn('Baseline changed', self.call('resume',code=2))
+
+    def test_budget(self):
+        self.tasks[0]['minimum'] = 2
+        self.call('run',code=2)
+        self.assertIn('Attempt limit',self.call('resume',code=2))
+        self.assertEqual(self.call('status')['done'], [])
+
+    def test_reject(self):
+        self.tasks[0]['checks'] = ['echo hi']
+        self.call('run',code=2)
+        self.assertFalse((self.base/'db').exists())
+
+    def test_skip(self):
+        self.file.write_text(self.file.read_text().replace('pass','self.skipTest("skip")'))
+        self.call('run',code=2)
+        self.assertFalse(self.call('status')['complete'])
+
+
+if __name__ == '__main__':
+    unittest.main()

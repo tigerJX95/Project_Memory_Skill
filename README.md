@@ -15,6 +15,8 @@
 - **补记项目条目。** 用 [record-entry](references/cli-zh-CN.md#结构化项目条目-record-entry) 逐条预览、确认并追加进度、决策或问题，不覆盖历史。
 - **补记测试。** 先预览目标文件和完整条目，得到明确确认后才写入所选项目的 `TESTING.md`。相同证据不会重复追加。
 
+可选：开发快照支持 [档案指纹关联](references/cli-zh-CN.md#档案指纹关联)，恢复交接时可核对 Markdown 字节变化，不改变默认只读和旧快照兼容性。
+
 ### 快速开始
 
 想用自然语言或角色提示词？看[提示词示例](references/usage-zh-CN.md#提示词示例)。换对话前和换对话后怎么说？看[跨会话接续](references/usage-zh-CN.md#跨会话接续)。
@@ -111,6 +113,8 @@ Pick up a software project in a new conversation without reconstructing what hap
 - **Check a library.** Run the read-only `doctor` command to find structural problems before a handoff.
 - **Record project entries.** Use [record-entry](references/cli-en.md#structured-project-entry-record-entry) to preview and approve one progress, decision or issue entry without overwriting history.
 - **Record a test.** Review the target and exact entry before approving a write to the selected project's `TESTING.md`. The same evidence is not recorded twice.
+
+Optional: [archive fingerprint binding](references/cli-en.md#archive-fingerprint-binding) checks selected Markdown byte changes during recovery, without changing the default workflow or old snapshot compatibility.
 
 ### Quick start
 

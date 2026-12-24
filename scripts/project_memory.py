@@ -25,6 +25,8 @@ DOCS = ("CONTEXT", "ROADMAP", "DECISIONS", "PROGRESS", "ISSUES", "TESTING")
 ARCHIVE_LANGUAGE_PREFIX = "<!-- project-memory:archive-language:"
 FIELDS = ("date", "status", "title", "version", "environment", "source", "result")
 SNAPSHOT_SCHEMA = "project-memory/development-state-v1"
+BOUND_SNAPSHOT_SCHEMA = "project-memory/development-state-v2"
+ARCHIVE_BINDING_SCOPE = "selected-project-standard-documents"
 SNAPSHOT_LISTS = ("completed", "in_progress", "pending", "blockers")
 SNAPSHOT_FIELDS = {"project", "next_step", "version", "commit", "worktree",
                    "tests", "artifacts", *SNAPSHOT_LISTS}
@@ -787,6 +789,57 @@ def normalize_state(data: object, project: str) -> dict:
     }
 
 
+def capture_archive_binding(root: Path, project: str) -> dict:
+    """Read raw bytes of only the six canonical documents in the selected project."""
+    documents = {}
+    for label in DOCS:
+        relative = f"Projects/{project}/{label}.md"
+        try:
+            raw = local_read(inside(root, relative))
+        except (OSError, MemoryError_):
+            documents[label] = None
+        else:
+            documents[label] = sha(raw)
+    return {"scope": ARCHIVE_BINDING_SCOPE, "algorithm": "sha256-raw", "documents": documents}
+
+
+def validate_archive_binding(value: object) -> dict:
+    # Snapshot is untrusted: fixed labels only, no arbitrary paths, URLs or commands.
+    if (not isinstance(value, dict) or set(value) != {"scope", "algorithm", "documents"}
+            or value["scope"] != ARCHIVE_BINDING_SCOPE or value["algorithm"] != "sha256-raw"
+            or not isinstance(value["documents"], dict) or set(value["documents"]) != set(DOCS)):
+        raise MemoryError_(msg("archive_binding_invalid"))
+    docs = value["documents"]
+    if any(d is not None and (not isinstance(d, str) or not re.fullmatch(r"[a-f0-9]{64}", d))
+           for d in docs.values()):
+        raise MemoryError_(msg("archive_binding_invalid"))
+    return value
+
+
+def compare_archive_bindings(before: dict | None, after: dict | None, project: str) -> dict:
+    rows = []
+    a, b = (before or {}).get("documents", {}), (after or {}).get("documents", {})
+    for label in DOCS:
+        old, new = a.get(label), b.get(label)
+        status = "unverified" if old is None or new is None else "match" if old == new else "different"
+        rows.append({"path": f"Projects/{project}/{label}.md", "before_sha256": old,
+                     "after_sha256": new, "status": status})
+    statuses = {r["status"] for r in rows}
+    return {"scope": ARCHIVE_BINDING_SCOPE, "algorithm": "sha256-raw",
+            "status": "different" if "different" in statuses else "unverified" if "unverified" in statuses else "match",
+            "documents": rows}
+
+
+def print_archive_binding_summary(binding: dict) -> None:
+    counts = Counter(row["status"] for row in binding["documents"])
+    print(msg("archive_binding_summary", match=counts["match"], different=counts["different"],
+              unverified=counts["unverified"]))
+    for row in binding["documents"]:
+        if row["status"] != "match":
+            print("- " + row["path"] + ": " + msg("archive_binding_" + row["status"]))
+    print(msg("archive_binding_" + binding["verification"]))
+
+
 def snapshot(args: argparse.Namespace) -> None:
     """Record user-supplied state without inspecting the code checkout or evidence."""
     project = project_id(args.project)
@@ -795,11 +848,13 @@ def snapshot(args: argparse.Namespace) -> None:
     index = local_read(inside(root, "INDEX.md")).decode("utf-8-sig")
     handoff_project(root, project, indexed_projects(index))
     result = {
-        "schema": SNAPSHOT_SCHEMA,
+        "schema": BOUND_SNAPSHOT_SCHEMA if args.bind_archive else SNAPSHOT_SCHEMA,
         "captured_at": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
         **normalize_state(load_state_json(args.input), project),
         "claims_verified_by_tool": False, "archive_content_trust": "untrusted_data",
     }
+    if args.bind_archive:
+        result["archive_binding"] = capture_archive_binding(root, project)
     encoded = serialize(result) + b"\n"
     if len(encoded) > MAX_SNAPSHOT_BYTES:
         raise MemoryError_(msg("snapshot_invalid"))
@@ -811,16 +866,20 @@ def snapshot(args: argparse.Namespace) -> None:
     write_new_json(target, encoded, kind="snapshot")
     emit({"action": "snapshot_saved", "project": project, "target": str(target),
           "archive_write_performed": False, "output_written": True,
-          "claims_verified_by_tool": False})
+          "claims_verified_by_tool": False,
+          **({"archive_binding": result["archive_binding"]} if args.bind_archive else {})})
 
 
 
 def load_saved_snapshot(path: str, project: str) -> dict:
     data = load_state_json(path)
     meta = {"schema", "captured_at", "claims_verified_by_tool", "archive_content_trust"}
-    if (not isinstance(data, dict) or set(data) != SNAPSHOT_FIELDS | meta
-            or data["schema"] != SNAPSHOT_SCHEMA or data["claims_verified_by_tool"] is not False
-            or data["archive_content_trust"] != "untrusted_data"):
+    if not isinstance(data, dict):
+        raise MemoryError_(msg("recover_snapshot"))
+    bound = data.get("schema") == BOUND_SNAPSHOT_SCHEMA
+    if (set(data) != SNAPSHOT_FIELDS | meta | ({"archive_binding"} if bound else set())
+            or data.get("schema") not in (SNAPSHOT_SCHEMA, BOUND_SNAPSHOT_SCHEMA)
+            or data["claims_verified_by_tool"] is not False or data["archive_content_trust"] != "untrusted_data"):
         raise MemoryError_(msg("recover_snapshot"))
     try:
         stamp = datetime.datetime.fromisoformat(data["captured_at"])
@@ -828,8 +887,11 @@ def load_saved_snapshot(path: str, project: str) -> dict:
             raise ValueError
     except (ValueError, TypeError):
         raise MemoryError_(msg("recover_snapshot")) from None
-    return {**normalize_state({key: data[key] for key in SNAPSHOT_FIELDS}, project),
-            "captured_at": stamp.isoformat(timespec="seconds")}
+    result = {**normalize_state({key: data[key] for key in SNAPSHOT_FIELDS}, project),
+              "captured_at": stamp.isoformat(timespec="seconds")}
+    if bound:
+        result["archive_binding"] = validate_archive_binding(data["archive_binding"])
+    return result
 
 
 def state_comparison(before: object, current: object) -> str:
@@ -882,6 +944,13 @@ def recover(args: argparse.Namespace) -> None:
                 and fields["commit"]["status"] == "match" else "unverified")
     artifacts = artifact_comparison(before["artifacts"], current["artifacts"])
     statuses = [row["status"] for row in [*fields.values(), *artifacts]]
+    binding = None
+    if "archive_binding" in before or args.verify_archive:
+        saved = before.get("archive_binding")
+        actual = capture_archive_binding(root, project) if args.verify_archive and saved is not None else None
+        binding = compare_archive_bindings(saved, actual, project)
+        binding["verification"] = "live_checked" if actual is not None else "not_checked"
+        statuses.append(binding["status"])
     status = ("differences" if "different" in statuses else "unverified"
               if "unverified" in statuses or contents == "unverified" else "reported_consistent")
     report = {
@@ -891,6 +960,10 @@ def recover(args: argparse.Namespace) -> None:
         "claims_verified_by_tool": False, "write_performed": False,
         "note": msg("recover_note"),
     }
+    if binding is not None:
+        report["archive_binding"] = binding
+        if binding["verification"] == "live_checked":
+            report["note"] = msg("recover_binding_note")
     if args.format == "text":
         print(msg("recover_title", project=project, status=msg("recover_" + status)))
         for key, row in fields.items():
@@ -899,6 +972,8 @@ def recover(args: argparse.Namespace) -> None:
         counts = Counter(row["status"] for row in artifacts)
         print(msg("recover_artifacts", match=counts["match"], different=counts["different"],
                   unverified=counts["unverified"]))
+        if binding is not None:
+            print_archive_binding_summary(binding)
         print(msg("recover_json"))
         print(report["note"])
         print(msg("archive_untrusted"))
@@ -948,6 +1023,11 @@ def state_compare(args: argparse.Namespace) -> None:
         "claims_verified_by_tool": False, "historical_acceptance_transferred": False,
         "write_performed": False, "note": msg("state_compare_note"),
     }
+    binding = None
+    if "archive_binding" in before or "archive_binding" in after:
+        binding = compare_archive_bindings(before.get("archive_binding"), after.get("archive_binding"), project)
+        binding["verification"] = "recorded_only"
+        report["archive_binding"] = binding
     if args.format == "text":
         print(msg("state_compare_title", project=project, before=before["captured_at"], after=after["captured_at"]))
         for key, row in fields.items():
@@ -963,6 +1043,8 @@ def state_compare(args: argparse.Namespace) -> None:
         row = report["artifact_observations"]
         print(msg("state_compare_artifact_observations") + ": " + msg("state_compare_counts",
               added=len(row["added"]), removed=len(row["removed"]), unchanged=row["unchanged_count"]))
+        if binding is not None:
+            print_archive_binding_summary(binding)
         print(report["note"])
         print(msg("archive_untrusted"))
     else:
@@ -1148,12 +1230,14 @@ def parser() -> argparse.ArgumentParser:
         elif name == "snapshot":
             sub.add_argument("--input", required=True, help="Absolute local state-input JSON path.")
             sub.add_argument("--output", help="New absolute .json path outside the library and skill; omit to preview.")
+            sub.add_argument("--bind-archive", action="store_true", help="Capture selected project standard Markdown file SHA-256 values only.")
         elif name == "state-compare":
             sub.add_argument("--before", required=True, help="Absolute path to earlier saved snapshot.")
             sub.add_argument("--after", required=True, help="Absolute path to later saved snapshot.")
         elif name == "recover":
             sub.add_argument("--snapshot", required=True, help="Absolute path to a saved development-state snapshot JSON.")
             sub.add_argument("--current", required=True, help="Absolute path to a JSON file of current observations.")
+            sub.add_argument("--verify-archive", action="store_true", help="Compare the saved binding to selected project standard Markdown files, read-only.")
         elif name == "compare":
             earlier = sub.add_mutually_exclusive_group(required=True)
             earlier.add_argument("--before-root", help="Absolute local path to the earlier library copy.")
@@ -1164,6 +1248,8 @@ def parser() -> argparse.ArgumentParser:
             sub.add_argument("--input", required=True)
             sub.add_argument("--apply", action="store_true")
             sub.add_argument("--expect-preview")
+    from pm_flow import register
+    register(commands)
     return p
 
 

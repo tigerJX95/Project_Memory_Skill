@@ -43,7 +43,7 @@ class TestEntries(unittest.TestCase):
         return self.record("--apply", "--expect-preview", token, **kwargs)
 
     def tree(self):
-        return {str(p.relative_to(self.root)): hashlib.sha256(p.read_bytes()).hexdigest()
+        return {p.relative_to(self.root).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
                 for p in self.root.rglob("*") if p.is_file()}
 
     def test_preview_read_only(self):
