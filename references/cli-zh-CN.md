@@ -456,3 +456,47 @@ printf '%s\n' "$skill" "$root" "$before" "$after"
 ```
 
 换终端需按上一段实际输出重新设定变量（路径不要猜测）。这套演练仅使用样例，不会自行查找任何真实项目。对照上面 PowerShell 的预期输出判断操作是否成功。需要长期保存时，将真实、已批准的记录和用户创建的快照保存在自己的持久目录中，而非临时目录。
+
+
+## 档案指纹关联
+
+如果要让以后新的智能体知道保存停点时的档案是否发生变化，在明确选定项目后使用 `snapshot --bind-archive`。此选项只对所选项目的六种标准 Markdown 路径计算原始字节 SHA-256（不把它们视为用户一定有六个文件）。不会扫描其他项目，不含档案正文、外部产物、工作区、全局规则或绝对路径。不存在、不可读、超限或链接文件的指纹记为 null，不跟随链接。CRLF 和空白变化也可能改变摘要。
+
+### Windows PowerShell 示例
+
+以下从解压的技能目录执行，使用虚构项目样例及用户独立指定的临时目录：
+
+```powershell
+$root = Join-Path $env:TEMP ("pm-bind-" + [guid]::NewGuid().ToString("N"))
+$saved = "$root-state.json"
+$stateInput = (Resolve-Path ".\assets\examples\orbit-notes-state.json").Path
+$current = (Resolve-Path ".\assets\examples\orbit-notes-current.json").Path
+python .\scripts\project_memory.py init --root "$root" --project orbit-notes --title "轨道便笺" --archive-lang zh-CN
+python .\scripts\project_memory.py snapshot --root "$root" --project orbit-notes --input "$stateInput" --bind-archive --lang zh-CN
+python .\scripts\project_memory.py snapshot --root "$root" --project orbit-notes --input "$stateInput" --bind-archive --output "$saved" --lang zh-CN
+python .\scripts\project_memory.py recover --root "$root" --project orbit-notes --snapshot "$saved" --current "$current" --verify-archive --format text --lang zh-CN
+# 以下只在此虚构临时项目制造一份新进度，模拟其他会话的修改：
+Add-Content -LiteralPath (Join-Path $root "Projects\orbit-notes\PROGRESS.md") -Value "Fictional archive change" -Encoding UTF8
+python .\scripts\project_memory.py recover --root "$root" --project orbit-notes --snapshot "$saved" --current "$current" --verify-archive --format text --lang zh-CN
+```
+
+第一次预期档案字节指纹 6 一致、0 不同、0 无法核验；第二次 5 一致、1 不同、0 无法核验，并列出 PROGRESS.md。样例的两个工作区均报告 dirty，因此第一次整体恢复状态仍无法核验。新增进展只说明字节发生变化，不代表某项完成或测试通过。若档案被移走或不可访问，其结果为无法核验而不是断言删除。
+
+### Bash 示例
+
+```bash
+base=$(mktemp -d)
+root="$base/library"
+saved="$base/state.json"
+input="$PWD/assets/examples/orbit-notes-state.json"
+current="$PWD/assets/examples/orbit-notes-current.json"
+python scripts/project_memory.py init --root "$root" --project orbit-notes --title "Orbit Notes" --archive-lang en
+python scripts/project_memory.py snapshot --root "$root" --project orbit-notes --input "$input" --bind-archive --output "$saved"
+python scripts/project_memory.py recover --root "$root" --project orbit-notes --snapshot "$saved" --current "$current" --verify-archive --format text
+printf '\nFictional archive change\n' >> "$root/Projects/orbit-notes/PROGRESS.md"
+python scripts/project_memory.py recover --root "$root" --project orbit-notes --snapshot "$saved" --current "$current" --verify-archive --format text
+```
+
+### 兼容性及限制
+
+默认 snapshot 的 v1 格式、旧快照读取与旧 CLI 用法保持不变。带绑定的快照使用 `project-memory/development-state-v2`，旧版程序可能拒绝此新增格式，不要为了迁移去覆盖旧快照。不指定 `--verify-archive`，即使快照已绑定也不会读取当前 Markdown 正文，关联状态为无法核验。指定了该参数但旧快照无关联，同样不会读取正文。两个带绑定的快照可由 `state-compare` 对比已记录指纹（不重新读取当前档案），一个缺少关联时无法比较。快照不保证整个库没有变化，也不证明档案真实、代码或产物、Git 状态及实机测试通过。文件核验是逐文件读取，不是原子文件系统快照。

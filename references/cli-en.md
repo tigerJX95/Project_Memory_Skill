@@ -457,3 +457,47 @@ printf '%s\n' "$skill" "$root" "$before" "$after"
 ```
 
 Keep the printed paths if opening another terminal and initialize variables again with those actual paths. This demonstration never searches for real projects. Compare the output with the expectations above. Preserve real approved records and checkpoints in user-selected persistent storage rather than a temporary directory.
+
+
+## Archive fingerprint binding
+
+When the user explicitly wants to associate a checkpoint with the selected project's Markdown archive, use `snapshot --bind-archive`. It saves raw SHA-256 fingerprints of the six standard document paths for that project, not a claim that every library has six documents. No other project, global guidance, absolute path, Markdown body, external artifact or working tree is stored in the binding. Missing, unreadable, oversized or linked files have null digests; links are not followed. Whitespace or line-ending changes can change a raw digest.
+
+### Windows PowerShell example
+
+From the extracted skill directory using bundled synthetic data:
+
+```powershell
+$root = Join-Path $env:TEMP ("pm-bind-" + [guid]::NewGuid().ToString("N"))
+$saved = "$root-state.json"
+$stateInput = (Resolve-Path ".\assets\examples\orbit-notes-state.json").Path
+$current = (Resolve-Path ".\assets\examples\orbit-notes-current.json").Path
+python .\scripts\project_memory.py init --root "$root" --project orbit-notes --title "Orbit Notes" --archive-lang en
+python .\scripts\project_memory.py snapshot --root "$root" --project orbit-notes --input "$stateInput" --bind-archive
+python .\scripts\project_memory.py snapshot --root "$root" --project orbit-notes --input "$stateInput" --bind-archive --output "$saved"
+python .\scripts\project_memory.py recover --root "$root" --project orbit-notes --snapshot "$saved" --current "$current" --verify-archive --format text
+# Only in this synthetic archive, simulate an independent record change:
+Add-Content -LiteralPath (Join-Path $root "Projects\orbit-notes\PROGRESS.md") -Value "Fictional archive change" -Encoding UTF8
+python .\scripts\project_memory.py recover --root "$root" --project orbit-notes --snapshot "$saved" --current "$current" --verify-archive --format text
+```
+
+### Bash example
+
+```bash
+base=$(mktemp -d)
+root="$base/library"
+saved="$base/state.json"
+input="$PWD/assets/examples/orbit-notes-state.json"
+current="$PWD/assets/examples/orbit-notes-current.json"
+python scripts/project_memory.py init --root "$root" --project orbit-notes --title "Orbit Notes" --archive-lang en
+python scripts/project_memory.py snapshot --root "$root" --project orbit-notes --input "$input" --bind-archive --output "$saved"
+python scripts/project_memory.py recover --root "$root" --project orbit-notes --snapshot "$saved" --current "$current" --verify-archive --format text
+printf '\nFictional archive change\n' >> "$root/Projects/orbit-notes/PROGRESS.md"
+python scripts/project_memory.py recover --root "$root" --project orbit-notes --snapshot "$saved" --current "$current" --verify-archive --format text
+```
+
+First comparison: six matches, no differences or unverified document digests. Second comparison: five matches, one difference (PROGRESS.md). The supplied dirty worktree observations still cannot establish code equality. Missing files are unverified, not proof of deletion. A changed file does not prove completed work.
+
+### Compatibility and limitations
+
+The default snapshot format remains v1. A bound snapshot uses `project-memory/development-state-v2`; older releases may reject it. This release reads both kinds, without migrating old files. Without the independent `--verify-archive` option, recovery does not open current Markdown bodies, even when a binding exists; and an unbound snapshot cannot be verified. `state-compare` compares stored digest observations of two snapshots only, without reading current Markdown bodies. Hash comparison does not validate claims, external evidence, Git/worktree contents or acceptance; it does not cover the entire memory library. This is a per-file fingerprint capture, not an atomic filesystem snapshot.

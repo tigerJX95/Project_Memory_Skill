@@ -129,6 +129,8 @@ Use [record-entry](cli-en.md#structured-project-entry-record-entry) for one appr
 
 “Use project-memory-skill to compare two saved snapshots of this project. Report changes in tasks, blockers, tests, artifact references and next steps. Read-only; absence is not completion or deletion, and older tests are not new acceptance.” See the [command guide](cli-en.md#checkpoint-comparison-state-compare).
 
+Optional: use [archive fingerprint binding](cli-en.md#archive-fingerprint-binding) to associate the selected project's Markdown files with a checkpoint and explicitly verify them later. Old snapshots remain compatible.
+
 ## Complete continuation workflow
 
 All names and paths below are examples. Practice with a new empty archive. In a real project use your actual accessible directories, exact project ID and verified evidence. Never initialize an existing archive again.
