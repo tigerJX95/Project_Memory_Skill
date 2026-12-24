@@ -17,6 +17,7 @@ def register(commands):
     p.add_argument("--queue", required=True, type=Path)
     p.add_argument("--state", required=True, type=Path)
     p.add_argument("--limit", type=int)
+    p.add_argument("--expect-plan", help="Token returned by the approved flow plan (run only)")
     p.set_defaults(handler=dispatch, lang="en")
 
 
@@ -139,17 +140,30 @@ def dispatch(a):
         raise ValueError(str(exc)) from exc
 
 
+def plan_token(key, root, queue_path, state):
+    # Bind the reviewed contents and their exact selected local locations.
+    # This is a consistency check, not proof of human authorization.
+    payload = json.dumps(["project-memory/flow-plan-v1", key, str(root),
+                          str(queue_path), str(state)], ensure_ascii=False, separators=(",", ":"))
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
 def execute(a):
-    root, state = a.source.resolve(), a.state.resolve()
+    root, queue_path, state = a.source.resolve(), a.queue.resolve(), a.state.resolve()
+    if a.expect_plan is not None and (a.mode != "run" or not re.fullmatch(r"[0-9a-f]{64}", a.expect_plan)):
+        raise ValueError("--expect-plan requires run and a valid plan token")
     if not root.is_dir() or root in state.parents or a.limit is not None and a.limit < 1:
         raise ValueError("Invalid source, state location or limit")
-    raw = a.queue.read_bytes()
+    raw = queue_path.read_bytes()
     q = validate(raw)
     key = fingerprint(root, raw)
+    token = plan_token(key, root, queue_path, state)
     if a.mode == "plan":
-        print(json.dumps(dict(queue=q, baseline=key)))
+        print(json.dumps(dict(queue=q, baseline=key, plan_token=token)))
         return
     if a.mode == "run":
+        if a.expect_plan is not None and a.expect_plan != token:
+            raise ValueError("Plan changed. Preview again and obtain new approval.")
         state.touch(exist_ok=False)
     elif not state.is_file():
         raise ValueError("Missing checkpoint")
@@ -169,15 +183,20 @@ def execute(a):
             s = json.loads(rows[0][0])
             complete = validate_checkpoint(s, q, key)
             if a.mode == "status" or complete or count == a.limit:
-                print(json.dumps(dict(s, complete=complete)))
+                result = dict(s, complete=complete)
+                if a.mode == "run":
+                    result["plan_verified"] = a.expect_plan is not None
+                print(json.dumps(result))
                 return
             t = q["tasks"][len(s["done"])]
             name = t["id"]
             n = s["attempts"].get(name, 0) + 1
             if n > q["attempts"]:
                 raise ValueError("Attempt limit: " + name)
+            if fingerprint(root, raw) != key or queue_path.read_bytes() != raw:
+                raise ValueError("Inputs changed before test")
             ok, detail = check(root, t)
-            if fingerprint(root, raw) != key or a.queue.read_bytes() != raw:
+            if fingerprint(root, raw) != key or queue_path.read_bytes() != raw:
                 raise ValueError("Inputs changed during test")
             s["attempts"][name] = n
             s["history"].append(dict(task=name, attempt=n, ok=ok, result=detail))

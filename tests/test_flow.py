@@ -88,6 +88,50 @@ class Flow(unittest.TestCase):
         self.assertEqual(self.call('status')['done'], ['a'])
         self.assertEqual((self.base/'db').read_bytes(), before)
 
+    def test_approved_plan_runs_only_once(self):
+        token = self.call('plan')['plan_token']
+        self.assertFalse((self.base/'db').exists())
+        result = self.call('run','--limit','1','--expect-plan',token)
+        self.assertTrue(result['plan_verified'])
+        self.assertEqual(result['done'], ['a'])
+        self.assertFalse(result['complete'])
+        self.assertTrue(self.call('resume')['complete'])
+
+    def test_changed_queue_rejects_approved_plan(self):
+        token = self.call('plan')['plan_token']
+        self.tasks[0]['timeout'] = 11
+        self.assertIn('Plan changed', self.call('run','--expect-plan',token,code=2))
+        self.assertFalse((self.base/'db').exists())
+
+    def test_changed_source_rejects_approved_plan(self):
+        token = self.call('plan')['plan_token']
+        self.file.write_text(self.file.read_text()+'# changed\n')
+        self.assertIn('Plan changed', self.call('run','--expect-plan',token,code=2))
+        self.assertFalse((self.base/'db').exists())
+
+    def test_changed_state_path_rejects_approved_plan(self):
+        token = self.call('plan')['plan_token']
+        self.assertIn('Plan changed', self.call('run','--state','another.db','--expect-plan',token,code=2))
+        self.assertFalse((self.base/'db').exists())
+        self.assertFalse((self.base/'another.db').exists())
+
+    def test_changed_queue_path_rejects_approved_plan(self):
+        token = self.call('plan')['plan_token']
+        (self.base/'another-q').write_bytes((self.base/'q').read_bytes())
+        self.assertIn('Plan changed', self.call('run','--queue','another-q','--expect-plan',token,code=2))
+        self.assertFalse((self.base/'db').exists())
+
+    def test_invalid_or_misplaced_plan_token(self):
+        self.assertIn('--expect-plan', self.call('run','--expect-plan','bad',code=2))
+        token = self.call('plan')['plan_token']
+        self.assertIn('--expect-plan', self.call('plan','--expect-plan',token,code=2))
+        self.assertFalse((self.base/'db').exists())
+
+    def test_direct_legacy_run_not_plan_verified(self):
+        result = self.call('run','--limit','1')
+        self.assertFalse(result['plan_verified'])
+        self.assertFalse(result['complete'])
+
     def test_changed(self):
         self.call('run','--limit','1')
         self.file.write_text('')
