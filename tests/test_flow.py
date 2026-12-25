@@ -97,6 +97,33 @@ class Flow(unittest.TestCase):
         self.assertFalse(result['complete'])
         self.assertTrue(self.call('resume')['complete'])
 
+    def test_limited_plan_must_keep_limit(self):
+        plan = self.call('plan','--limit','1')
+        self.assertEqual(plan['max_attempts_this_run'], 1)
+        token = plan['plan_token']
+        self.assertFalse((self.base/'db').exists())
+        self.assertIn('Plan changed', self.call('run','--expect-plan',token,code=2))
+        self.assertFalse((self.base/'db').exists())
+        self.assertIn('Plan changed', self.call('run','--limit','2','--expect-plan',token,code=2))
+        self.assertFalse((self.base/'db').exists())
+        result = self.call('run','--limit','1','--expect-plan',token)
+        self.assertTrue(result['plan_verified'])
+        self.assertEqual(result['done'], ['a'])
+        self.assertFalse(result['complete'])
+        self.assertEqual(len(result['history']), 1)
+
+    def test_limited_preview_rejects_different_smaller_limit(self):
+        token = self.call('plan','--limit','2')['plan_token']
+        self.assertIn('Plan changed', self.call('run','--limit','1','--expect-plan',token,code=2))
+        self.assertFalse((self.base/'db').exists())
+
+    def test_unrestricted_plan_supports_partial_or_full_run(self):
+        plan = self.call('plan')
+        self.assertIsNone(plan['max_attempts_this_run'])
+        result = self.call('run','--expect-plan',plan['plan_token'])
+        self.assertTrue(result['plan_verified'])
+        self.assertTrue(result['complete'])
+
     def test_changed_queue_rejects_approved_plan(self):
         token = self.call('plan')['plan_token']
         self.tasks[0]['timeout'] = 11
