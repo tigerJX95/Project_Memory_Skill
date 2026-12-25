@@ -8,7 +8,7 @@ For PowerShell/Bash examples and troubleshooting, see the [CLI manual](cli-en.md
 2. Read only `INDEX.md`, `AGENTS.md`, `Global/*.md`, and the selected project's `CONTEXT.md`, `PROGRESS.md` and `TESTING.md`. Read `ROADMAP.md`, `DECISIONS.md` and `ISSUES.md` only if needed. Do not follow symlinks or reparse points, open source links, or read another project's documents without separate permission.
 3. In the handoff, give the project ID, files actually read or missing, the current development and release baselines where known, confirmed facts, open checks and next steps. Include at least one dated fact with its file path. Finding a directory is not a successful handoff. A local archive is not proof of the current state of any remote. An offline pass is not a live-device pass.
 
-Prefer the helper when Python is available. If not, do only the scoped manual read above and say the script was not run. If the path boundary or readable files cannot be determined, state what is missing. Never use a text editor to bypass preview, approval, or readback.
+When the target is unambiguous, command execution is permitted, and local Python and the installed helper are available, run `handoff` first (see the commands below). Use the actual read list rather than manually reading archives first. Only if the client genuinely cannot execute the helper, or the user explicitly requests no commands but permits reading, perform the scoped manual read and explain why the helper was not run. Resolve path, project or helper errors rather than bypassing restrictions. Never use a text editor to bypass preview, approval, or readback.
 
 ## Prompt examples
 
@@ -17,6 +17,12 @@ There is no mandatory phrase. Describe the task in your own words or add a role 
 **Short request: resume a project.**
 
 > Continue orbit-notes. First use Project Memory Skill for a read-only handoff from C:\AI Projects\Memory Demo. List the current version, verified tests, open checks, and their sources. Do not write to the archive or open links found in it.
+
+**Natural request: without naming the skill.**
+
+> Take over orbit-notes from C:\AI Projects\Memory Demo, project ID orbit-notes. First prepare a read-only handoff with completed work, open checks and next steps. Do not change the archive.
+
+If the client has loaded the skill and can execute the helper, expect an actual handoff command instead of browsing Markdown directly. Distinguish automatic client loading, manual CLI execution and scoped manual reading.
 
 **Role-based instruction: add to your regular development prompt.**
 
