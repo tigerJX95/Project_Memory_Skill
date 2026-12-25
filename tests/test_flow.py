@@ -1,4 +1,5 @@
 import json
+import os
 from pathlib import Path
 from contextlib import closing
 import sqlite3
@@ -22,11 +23,12 @@ class Flow(unittest.TestCase):
         self.file.write_text('import unittest\nclass Case(unittest.TestCase):\n def test_ok(self): pass\n')
         self.tasks = [dict(id=i, minimum=1, checks=['tests.test_case'], timeout=10) for i in 'ab']
 
-    def call(self, mode, *args, code=0):
+    def call(self, mode, *args, code=0, env_overrides=None):
         (self.base/'q').write_text(json.dumps(dict(project='demo', attempts=2, tasks=self.tasks)))
         p = subprocess.run([sys.executable, '-B', str(cli), 'flow', mode, '--source', 'source',
                             '--queue', 'q', '--state', 'db', *args], cwd=self.base,
-                           capture_output=True, text=True)
+                           capture_output=True, text=True,
+                           env=dict(os.environ, **(env_overrides or {})))
         self.assertEqual(p.returncode, code, p.stderr)
         return json.loads(p.stdout.splitlines()[-1]) if code == 0 else p.stderr
 
@@ -123,6 +125,60 @@ class Flow(unittest.TestCase):
         result = self.call('run','--expect-plan',plan['plan_token'])
         self.assertTrue(result['plan_verified'])
         self.assertTrue(result['complete'])
+
+    def dependency_fixture(self):
+        for name in ("approved", "changed"):
+            folder = self.base / name
+            folder.mkdir()
+            (folder / "pm_flow_fixture_dependency.py").write_text(f"LABEL = {name!r}\n")
+        marker = self.base / "executed.txt"
+        self.file.write_text(
+            "import unittest\nfrom pathlib import Path\n"
+            "from pm_flow_fixture_dependency import LABEL\n"
+            "class Case(unittest.TestCase):\n"
+            " def test_ok(self):\n"
+            f"  with Path({str(marker)!r}).open('a') as f: f.write(LABEL+'\\n')\n"
+        )
+        return marker
+
+    def test_pythonpath_change_invalidates_plan_before_writes(self):
+        marker = self.dependency_fixture()
+        approved = {"PYTHONPATH": str(self.base / "approved")}
+        changed = {"PYTHONPATH": str(self.base / "changed")}
+        plan = self.call('plan', env_overrides=approved)
+        self.assertIn("PYTHONPATH", plan["environment_keys_checked"])
+        self.assertNotIn(approved["PYTHONPATH"], json.dumps(plan))
+        self.assertIn('Plan changed', self.call('run','--expect-plan',plan['plan_token'],
+                                             env_overrides=changed,code=2))
+        self.assertFalse((self.base/'db').exists())
+        self.assertFalse(marker.exists())
+        result = self.call('run','--limit','1','--expect-plan',plan['plan_token'],
+                           env_overrides=approved)
+        self.assertTrue(result['plan_verified'])
+        self.assertEqual(marker.read_text().splitlines(), ['approved'])
+
+    def test_pythonpath_change_invalidates_status_and_resume(self):
+        marker = self.dependency_fixture()
+        approved = {"PYTHONPATH": str(self.base / "approved")}
+        changed = {"PYTHONPATH": str(self.base / "changed")}
+        self.call('run','--limit','1',env_overrides=approved)
+        before = (self.base/'db').read_bytes()
+        for mode in ('status','resume'):
+            self.assertIn('Baseline changed', self.call(mode,env_overrides=changed,code=2))
+            self.assertEqual((self.base/'db').read_bytes(), before)
+            self.assertEqual(marker.read_text().splitlines(), ['approved'])
+        self.assertTrue(self.call('resume',env_overrides=approved)['complete'])
+        self.assertEqual(marker.read_text().splitlines(), ['approved','approved'])
+
+    def test_unrelated_environment_value_not_collected(self):
+        name = 'PM_FAKE_UNRELATED_CREDENTIAL'
+        a = self.call('plan',env_overrides={name:'fictional-private-value-A'})
+        b = self.call('plan',env_overrides={name:'fictional-private-value-B'})
+        self.assertEqual(a['plan_token'], b['plan_token'])
+        self.assertNotIn(name,a['environment_keys_checked'])
+        self.assertNotIn('fictional-private-value',json.dumps(a))
+        self.assertFalse((self.base/'db').exists())
+        self.assertNotIn('fictional-private-value',json.dumps(b))
 
     def test_changed_queue_rejects_approved_plan(self):
         token = self.call('plan')['plan_token']

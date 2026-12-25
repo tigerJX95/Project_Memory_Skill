@@ -31,6 +31,12 @@ Plan returns baseline and plan_token. After explicit approval of the exact shown
 
 **Attempt limit is part of the approved plan.** `plan --limit 1` returns `max_attempts_this_run: 1`, binding this invocation to one attempt, not necessarily one successful task. Use the original token with the same `run --limit 1`. Omitting or changing that limit refuses before the DB is created or any tests run; preview the new plan and obtain approval. A plan without `--limit` returns null for the complete reviewed queue within its attempt budgets; after approval, a full or limited run is a subset of that plan. Resume requires independent authorization.
 
+## 执行环境一致性 / Runtime environment consistency
+
+计划、执行前后和断点恢复指纹包含解释器版本、可执行路径、虚拟环境前缀、平台，以及 `environment_keys_checked` 列出的固定环境变量（Python 导入/运行参数、PATH、虚拟环境、Qt 插件及动态库搜索路径等）。例如改变 `PYTHONPATH` 即使源码和队列字节不变，也须重新预览授权、新建状态，旧状态 status/resume 应拒绝。未设置与设置空值分别处理。只输出固定变量名称和总指纹，不输出环境变量值、不枚举任意环境变量或自动读取外部依赖目录。此机制不是完整依赖清单、运行环境证明或安全沙箱；相同搜索路径下依赖内容变化、未列出的应用配置/环境变量或操作系统变化仍需使用者主动另开一轮。仅在无凭据的可信隔离环境中执行测试。
+
+The fingerprint binds interpreter version/path, interpreter and base prefixes, platform, and the fixed runtime-selector names exposed in `environment_keys_checked` (Python import/runtime selectors, PATH, virtual environment, Qt/plugin and dynamic-library search paths). A changed PYTHONPATH invalidates a reviewed plan and saved checkpoint even if source and queue bytes are identical; status/resume refuse, and a new review/state is required. Missing and empty values are distinct. Values are not printed or saved in the checkpoint; only selected names and the aggregate digest are exposed. No arbitrary variables are enumerated and no external dependency directories are inspected. This is not a complete environment attestation or sandbox: changed dependency contents at an unchanged path, unlisted application environment variables/configuration, and system changes still require starting fresh. Use a trusted isolated environment without credentials.
+
 ## 断点一致性 / Checkpoint consistency
 
 每次 `status` 或 `resume` 都核对任务顺序、项目标识、每次尝试号、实际记录的退出码/通过数量及最低验收门槛，并按历史重新计算完成任务和尝试次数。只有与已保存汇总完全吻合，才报告 `complete=true`。重复任务、缺失历史、多行状态或错误结果会返回非零退出码，**不会继续测试，也不会自动修补状态数据库**。`status` 以只读模式打开数据库，不修改任务记录。
