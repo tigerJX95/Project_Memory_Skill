@@ -3,7 +3,7 @@ name: project-memory-skill
 description: 用户要求接手项目、只读交接或从指定 Markdown 记忆库路径和项目 ID 继续开发时使用（不必点名技能）；也用于记停点、初始化、自检、档案/快照对比、只读恢复、预览确认后补记进度、决策、问题及已核实的测试证据。 Use for resuming a project or a read-only handoff from a user-selected Markdown memory path and project ID, even without naming the skill; initialize or inspect a library, compare handoffs/checkpoints, save or reconcile development state, and record progress, decisions, issues or verified tests after preview and approval. 预览、检查或恢复明确授权的可信本地 unittest 测试队列。 Plan, inspect or resume explicitly authorized trusted local unittest queues. 不用于仅讨论概念或未要求读取档案的普通开发任务。 Not for concept-only questions or ordinary development without an archive operation.
 license: MIT
 metadata:
-  version: '0.7.0-test.3'
+  version: '0.7.0'
 ---
 
 # 项目记忆 / Project Memory
