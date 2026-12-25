@@ -16,7 +16,7 @@ def register(commands):
     p.add_argument("--source", required=True, type=Path)
     p.add_argument("--queue", required=True, type=Path)
     p.add_argument("--state", required=True, type=Path)
-    p.add_argument("--limit", type=int)
+    p.add_argument("--limit", type=int, help="Maximum attempts this invocation; explicit plan limit must match run")
     p.add_argument("--expect-plan", help="Token returned by the approved flow plan (run only)")
     p.set_defaults(handler=dispatch, lang="en")
 
@@ -140,11 +140,11 @@ def dispatch(a):
         raise ValueError(str(exc)) from exc
 
 
-def plan_token(key, root, queue_path, state):
+def plan_token(key, root, queue_path, state, limit=None):
     # Bind the reviewed contents and their exact selected local locations.
     # This is a consistency check, not proof of human authorization.
-    payload = json.dumps(["project-memory/flow-plan-v1", key, str(root),
-                          str(queue_path), str(state)], ensure_ascii=False, separators=(",", ":"))
+    payload = json.dumps(["project-memory/flow-plan-v2", key, str(root),
+                          str(queue_path), str(state), limit], ensure_ascii=False, separators=(",", ":"))
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
@@ -157,12 +157,17 @@ def execute(a):
     raw = queue_path.read_bytes()
     q = validate(raw)
     key = fingerprint(root, raw)
-    token = plan_token(key, root, queue_path, state)
+    token = plan_token(key, root, queue_path, state, a.limit)
     if a.mode == "plan":
-        print(json.dumps(dict(queue=q, baseline=key, plan_token=token)))
+        print(json.dumps(dict(queue=q, baseline=key, plan_token=token,
+                              max_attempts_this_run=a.limit)))
         return
     if a.mode == "run":
-        if a.expect_plan is not None and a.expect_plan != token:
+        if a.expect_plan is not None and a.expect_plan not in {
+                token, plan_token(key, root, queue_path, state)}:
+            # An unrestricted preview authorizes the full reviewed queue; a
+            # limited run is a subset. A preview with an explicit limit must
+            # match that same limit, not a broader invocation.
             raise ValueError("Plan changed. Preview again and obtain new approval.")
         state.touch(exist_ok=False)
     elif not state.is_file():

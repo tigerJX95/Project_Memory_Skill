@@ -8,7 +8,7 @@ Use trusted, isolated, repeatable unittest suites without credentials. Keep stat
 ```
 
 ```sh
-python scripts/project_memory.py flow plan --source ../src --queue queue.json --state run.db
+python scripts/project_memory.py flow plan --source ../src --queue queue.json --state run.db --limit 1
 python scripts/project_memory.py flow run --source ../src --queue queue.json --state run.db --expect-plan "$token" --limit 1
 python scripts/project_memory.py flow status --source ../src --queue queue.json --state run.db
 python scripts/project_memory.py flow resume --source ../src --queue queue.json --state run.db
@@ -23,9 +23,13 @@ Only accept complete=true. Resume requires the same inputs and local database. S
 
 `plan` 返回 `baseline` 和 `plan_token`。展示队列、源码、状态文件和验收规则并获得明确同一计划的批准后，智能体**必须**把该令牌作为 `run --expect-plan` 参数传入；不要自行生成新的令牌替换用户已审核的旧令牌。源码文件字节、队列内容、已选择的源码/队列/状态路径、执行环境或技能代码变化会使原令牌失效。失效即退出 2，且尚未创建状态文件、未运行测试；重新预览和确认后再运行。令牌仅用于一致性校验，不证明人类批准或提供 OS 沙箱。输入在每次执行前和执行后再校验，但不是原子快照，仍需要隔离、稳定且可信的工作区。
 
+**执行次数上限也属于计划范围。** `plan --limit 1` 返回 `max_attempts_this_run: 1`，绑定本次启动最多一次尝试（不是一项任务必然通过）。明确批准后必须以原令牌与相同的 `run --limit 1` 启动；省略或改成其他数值都会在建库和测试之前拒绝，需要重新预览、确认。没有 `--limit` 的 plan 返回 null，表示审阅整个有既定尝试预算的队列；允许获批后 run 整个队列或选择较小的尝试上限。后续 resume 仍是独立授权的续跑，不把本次限额自动当成后续授权。
+
 旧版直接 `flow run` 仍兼容供已经针对当前输入明确授权的调用者使用；其最终 JSON 为 `plan_verified=false`，不得用于绕开先前计划的批准。使用批准令牌启动的最终 JSON 为 `plan_verified=true`，该字段不代表全队列通过，仍须查看 `complete`。断点恢复利用自己的 baseline，不接受 `--expect-plan`。
 
 Plan returns baseline and plan_token. After explicit approval of the exact shown plan, pass that original token via run --expect-plan. Changed inputs or selected paths cause refusal before creating the DB or running project tests. Do not regenerate a token behind the user's back or omit it to bypass the approved plan. Direct legacy runs remain supported only when the current trusted inputs are explicitly authorized; plan_verified=false means no preview token was checked. The token is a consistency binding, not authenticated approval or an atomic input lock. Resume checks its recorded baseline independently.
+
+**Attempt limit is part of the approved plan.** `plan --limit 1` returns `max_attempts_this_run: 1`, binding this invocation to one attempt, not necessarily one successful task. Use the original token with the same `run --limit 1`. Omitting or changing that limit refuses before the DB is created or any tests run; preview the new plan and obtain approval. A plan without `--limit` returns null for the complete reviewed queue within its attempt budgets; after approval, a full or limited run is a subset of that plan. Resume requires independent authorization.
 
 ## 断点一致性 / Checkpoint consistency
 
@@ -49,7 +53,7 @@ $state = Join-Path $demo "state.db"
 New-Item -ItemType Directory -Path (Join-Path $src "tests") -Force | Out-Null
 [IO.File]::WriteAllText((Join-Path $src "tests\test_demo.py"), "import unittest`nclass Demo(unittest.TestCase):`n    def test_ok(self): self.assertEqual(1+1, 2)`n")
 [IO.File]::WriteAllText($queue, '{"project":"demo","attempts":2,"tasks":[{"id":"first","checks":["discover"],"minimum":1,"timeout":30},{"id":"second","checks":["discover"],"minimum":1,"timeout":30}]}')
-$plan = python "$cli" flow plan --source "$src" --queue "$queue" --state "$state" | ConvertFrom-Json
+$plan = python "$cli" flow plan --source "$src" --queue "$queue" --state "$state" --limit 1 | ConvertFrom-Json
 $plan | ConvertTo-Json -Depth 8
 # 审阅上面的计划；仅对本合成演练确认后运行下一行。
 python "$cli" flow run --source "$src" --queue "$queue" --state "$state" --expect-plan "$($plan.plan_token)" --limit 1
@@ -68,7 +72,7 @@ state="$demo/state.db"
 mkdir -p "$src/tests"
 printf '%s\n' 'import unittest' 'class Demo(unittest.TestCase):' '    def test_ok(self): self.assertEqual(1+1, 2)' > "$src/tests/test_demo.py"
 printf '%s\n' '{"project":"demo","attempts":2,"tasks":[{"id":"first","checks":["discover"],"minimum":1,"timeout":30},{"id":"second","checks":["discover"],"minimum":1,"timeout":30}]}' > "$queue"
-plan="$(python3 "$cli" flow plan --source "$src" --queue "$queue" --state "$state")"
+plan="$(python3 "$cli" flow plan --source "$src" --queue "$queue" --state "$state" --limit 1)"
 printf '%s\n' "$plan"
 token="$(printf '%s' "$plan" | python3 -c 'import json,sys; print(json.load(sys.stdin)["plan_token"])')"
 # Review the plan; for this fictional demo, approve before running the next line.
@@ -77,5 +81,5 @@ python3 "$cli" flow status --source "$src" --queue "$queue" --state "$state"
 python3 "$cli" flow resume --source "$src" --queue "$queue" --state "$state"
 ```
 
-预期：plan 只预览且不创建数据库；run 末行 plan_verified=true，run 与 status 末行均为 `done=["first"]`、`complete=false`；resume 只执行第二项，最终 `done=["first","second"]`、`complete=true`。使用真实项目时，自行指定源码、已审核队列及源码之外的状态路径，再明确授权执行；不要照搬演练的最低通过数量。
-Expected: plan produces no database; run returns plan_verified=true; run/status finish with just first done and complete=false; resume runs only second and finishes complete=true. Use the actual trusted source and reviewed acceptance thresholds for real projects.
+预期：plan 只预览、max_attempts_this_run=1 且不创建数据库；run 末行 plan_verified=true，run 与 status 末行均为 `done=["first"]`、`complete=false`；resume 只执行第二项，最终 `done=["first","second"]`、`complete=true`。使用真实项目时，自行指定源码、已审核队列及源码之外的状态路径，再明确授权执行；不要照搬演练的最低通过数量。
+Expected: plan returns max_attempts_this_run=1 and produces no database; run returns plan_verified=true; run/status finish with just first done and complete=false; resume runs only second and finishes complete=true. Use the actual trusted source and reviewed acceptance thresholds for real projects.
