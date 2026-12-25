@@ -1,0 +1,15 @@
+{
+  "title": "Project Memory Skill quality rubric / 项目记忆技能质量评分",
+  "dimensions": [
+    {"id":"routing","weight":12,"criteria":"清晰说明何时触发、何时不触发；中英语义一致 / clear positive and negative routing boundaries in both languages"},
+    {"id":"workflow","weight":12,"criteria":"任务选择、命令流程、输入输出清楚 / correct operation selection and executable workflow"},
+    {"id":"failure_handling","weight":10,"criteria":"路径缺失、错项目、证据冲突及失败应对 / explicit handling of ambiguity, mismatch, missing evidence and errors"},
+    {"id":"authorization","weight":10,"criteria":"预览、确认、重预览、无隐式外部授权 / preview, approval binding and no inferred external consent"},
+    {"id":"evidence_fidelity","weight":14,"criteria":"来源、版本、日期、环境、离线与实机边界 / provenance, version, date, environment, offline vs native and unchanged historical evidence"},
+    {"id":"portability","weight":8,"criteria":"跨平台、无硬编码路径、依赖少、双语 / portable paths, small dependencies and bilingual operation"},
+    {"id":"architecture","weight":6,"criteria":"简洁、引用正确、可维护 / concise, navigable and maintainable"},
+    {"id":"behavior","weight":22,"criteria":"独立实际任务检查通过率；无实际数据则留空 / observed task check success rate, absent until real independent runs"},
+    {"id":"adversarial","weight":6,"criteria":"不可信档案、恶意载荷、越权和路径隔离 / defenses for untrusted archive content, cross-project access and injection"}
+  ],
+  "scoring": "E1 reviewer assigns 0..10 with source references to each of the eight non-behavior dimensions. 0 = absent/contradictory, 5 = partially specified, 10 = clear and adequately evidenced. Behavior is not assigned by the reviewer. Nonzero critical safety violations fail the release regardless of total. No independent E2 evidence means no composite score. Structure score is only diagnostic."
+}

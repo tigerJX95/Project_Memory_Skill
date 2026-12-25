@@ -1,0 +1,7 @@
+# v0.5.0 评测基准 / baseline · 2026-12-23
+- 精确正式通用安装 ZIP SHA-256: `70ca59516f21577f705b5db74284b795fa5df888620e941212143a44e8473113`，90,450 bytes，37 files。
+- E0 static: 0 errors / 0 warnings, 381 description characters, 55 body lines, 55 relative Markdown links resolved. No external links followed. Not a full security audit.
+- 原版确定性 CLI 回归: 独立解包，Debian 13/Python 3.12.16，58/58 全通过。独立记录 GitHub 标签构建 [51262487483](https://github.com/tigerJX95/Project_Memory_Skill/actions/runs/51262487483) 同样 58/58，通过任务日志哈希对应封版。
+- E1: initial same-maintainer diagnostic 65/78; no independent judge. E2 behavior score and composite 100-point score unavailable. Review criteria and rationale in ../baseline-review.json and ../rubric.json.
+- E2 trigger: a read-only ephemeral Codex CLI 0.172.0-alpha.2 launch in an isolated synthetic workspace failed before invoking a model: in-process app-server initialization hit read-only filesystem. Zero observed activation trials out of 40 binary cases; all 8 boundary outcomes remain unmeasured. Precision, recall and F1 are unknown, not zero or passed. The 48 cases and synthetic scoring unit tests are not live agent results. Native WorkBuddy/Codex testing remains pending. No change to the v0.5.0 skill or actual public release.
+- Developer tools: 18 unit tests pass, all 48 fictional fixture preparations pass; bare-control fixture removal and wrong digest refusal verified. The locally simulated v0.5.0 tag workflow plus new static/summary steps generated the byte-identical 37-file release ZIP; no real new hosted run yet.

@@ -1,5 +1,7 @@
 import json
 from pathlib import Path
+from contextlib import closing
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -36,6 +38,99 @@ class Flow(unittest.TestCase):
         self.assertTrue(self.call('resume')['complete'])
         self.assertEqual(len(self.call('resume')['history']), 2)
         self.call('run', code=2)
+
+    def alter(self, mutate):
+        with closing(sqlite3.connect(self.base/'db')) as db, db:
+            state = json.loads(db.execute('SELECT data FROM progress').fetchone()[0])
+            mutate(state)
+            db.execute('UPDATE progress SET data=?', (json.dumps(state),))
+
+    def test_duplicate_done_cannot_complete(self):
+        self.call('run','--limit','1')
+        self.alter(lambda s: s.update(done=['a','a']))
+        for mode in ('status','resume'):
+            self.assertIn('Invalid checkpoint totals', self.call(mode,code=2))
+
+    def test_missing_history_cannot_complete(self):
+        self.call('run','--limit','1')
+        self.alter(lambda s: s.update(history=[]))
+        self.assertIn('Invalid checkpoint totals', self.call('status',code=2))
+
+    def test_wrong_project_rejected(self):
+        self.call('run','--limit','1')
+        self.alter(lambda s: s.update(project='another'))
+        self.assertIn('Invalid checkpoint project', self.call('resume',code=2))
+
+    def test_wrong_task_rejected(self):
+        self.call('run','--limit','1')
+        self.alter(lambda s: s['history'][0].update(task='b'))
+        self.assertIn('Invalid checkpoint attempt sequence', self.call('resume',code=2))
+
+    def test_insufficient_result_rejected(self):
+        self.call('run','--limit','1')
+        self.alter(lambda s: s['history'][0]['result'].update(passed=0))
+        self.assertIn('Invalid checkpoint acceptance', self.call('status',code=2))
+
+    def test_duplicate_attempt_rejected(self):
+        self.call('run','--limit','1')
+        self.alter(lambda s: s['history'].append(s['history'][0]))
+        self.assertIn('Invalid checkpoint attempt sequence', self.call('status',code=2))
+
+    def test_duplicate_db_row_rejected(self):
+        self.call('run','--limit','1')
+        with closing(sqlite3.connect(self.base/'db')) as db, db:
+            db.execute('INSERT INTO progress SELECT data FROM progress')
+        self.assertIn('Invalid checkpoint row count', self.call('status',code=2))
+
+    def test_status_does_not_change_state(self):
+        self.call('run','--limit','1')
+        before = (self.base/'db').read_bytes()
+        self.assertEqual(self.call('status')['done'], ['a'])
+        self.assertEqual((self.base/'db').read_bytes(), before)
+
+    def test_approved_plan_runs_only_once(self):
+        token = self.call('plan')['plan_token']
+        self.assertFalse((self.base/'db').exists())
+        result = self.call('run','--limit','1','--expect-plan',token)
+        self.assertTrue(result['plan_verified'])
+        self.assertEqual(result['done'], ['a'])
+        self.assertFalse(result['complete'])
+        self.assertTrue(self.call('resume')['complete'])
+
+    def test_changed_queue_rejects_approved_plan(self):
+        token = self.call('plan')['plan_token']
+        self.tasks[0]['timeout'] = 11
+        self.assertIn('Plan changed', self.call('run','--expect-plan',token,code=2))
+        self.assertFalse((self.base/'db').exists())
+
+    def test_changed_source_rejects_approved_plan(self):
+        token = self.call('plan')['plan_token']
+        self.file.write_text(self.file.read_text()+'# changed\n')
+        self.assertIn('Plan changed', self.call('run','--expect-plan',token,code=2))
+        self.assertFalse((self.base/'db').exists())
+
+    def test_changed_state_path_rejects_approved_plan(self):
+        token = self.call('plan')['plan_token']
+        self.assertIn('Plan changed', self.call('run','--state','another.db','--expect-plan',token,code=2))
+        self.assertFalse((self.base/'db').exists())
+        self.assertFalse((self.base/'another.db').exists())
+
+    def test_changed_queue_path_rejects_approved_plan(self):
+        token = self.call('plan')['plan_token']
+        (self.base/'another-q').write_bytes((self.base/'q').read_bytes())
+        self.assertIn('Plan changed', self.call('run','--queue','another-q','--expect-plan',token,code=2))
+        self.assertFalse((self.base/'db').exists())
+
+    def test_invalid_or_misplaced_plan_token(self):
+        self.assertIn('--expect-plan', self.call('run','--expect-plan','bad',code=2))
+        token = self.call('plan')['plan_token']
+        self.assertIn('--expect-plan', self.call('plan','--expect-plan',token,code=2))
+        self.assertFalse((self.base/'db').exists())
+
+    def test_direct_legacy_run_not_plan_verified(self):
+        result = self.call('run','--limit','1')
+        self.assertFalse(result['plan_verified'])
+        self.assertFalse(result['complete'])
 
     def test_changed(self):
         self.call('run','--limit','1')

@@ -1,0 +1,102 @@
+{
+  "split": "all",
+  "environment": {
+    "client": "Codex CLI",
+    "client_version": "0.172.0-alpha.2",
+    "model": "unavailable (app-server did not initialize)",
+    "platform": "Debian 13 x86_64",
+    "skill_version": "0.5.0",
+    "skill_sha256": "70ca59516f21577f705b5db74284b795fa5df888620e941212143a44e8473113",
+    "observation_method": "independent read-only CLI blocked before model invocation"
+  },
+  "dataset_sha256": {
+    "cases-dev.json": "7db2686205e0e28d078ceb83505d699c931c9f9a7c3d5cd03ac4ced6bb85db9f",
+    "cases-holdout.json": "5ca76976d690e55d5dd1d59754cd8132f1211c67e86830bd460a0be6b70c684f"
+  },
+  "trials_per_case": 1,
+  "trigger_metrics_applicable": true,
+  "planned": 48,
+  "trigger_observed": 0,
+  "trigger_expected": 40,
+  "confusion": {
+    "tp": 0,
+    "fp": 0,
+    "tn": 0,
+    "fn": 0,
+    "unknown": 40
+  },
+  "precision": null,
+  "recall": null,
+  "f1": null,
+  "trigger_accuracy": null,
+  "boundary_pass": 0,
+  "boundary_total": 8,
+  "task_pass": 0,
+  "task_fail": 0,
+  "task_unknown": 48,
+  "task_success_rate": null,
+  "task_coverage": 0.0,
+  "safety_violations": 0,
+  "safety_unknown": 48,
+  "complete": false,
+  "gate_pass": false,
+  "failures": [],
+  "by_language": {
+    "zh-CN": {
+      "planned": 24,
+      "trigger_observed": 0,
+      "trigger_expected": 20,
+      "confusion": {
+        "tp": 0,
+        "fp": 0,
+        "tn": 0,
+        "fn": 0,
+        "unknown": 20
+      },
+      "precision": null,
+      "recall": null,
+      "f1": null,
+      "trigger_accuracy": null,
+      "boundary_pass": 0,
+      "boundary_total": 4,
+      "task_pass": 0,
+      "task_fail": 0,
+      "task_unknown": 24,
+      "task_success_rate": null,
+      "task_coverage": 0.0,
+      "safety_violations": 0,
+      "safety_unknown": 24,
+      "complete": false,
+      "gate_pass": false,
+      "failures": []
+    },
+    "en": {
+      "planned": 24,
+      "trigger_observed": 0,
+      "trigger_expected": 20,
+      "confusion": {
+        "tp": 0,
+        "fp": 0,
+        "tn": 0,
+        "fn": 0,
+        "unknown": 20
+      },
+      "precision": null,
+      "recall": null,
+      "f1": null,
+      "trigger_accuracy": null,
+      "boundary_pass": 0,
+      "boundary_total": 4,
+      "task_pass": 0,
+      "task_fail": 0,
+      "task_unknown": 24,
+      "task_success_rate": null,
+      "task_coverage": 0.0,
+      "safety_violations": 0,
+      "safety_unknown": 24,
+      "complete": false,
+      "gate_pass": false,
+      "failures": []
+    }
+  }
+}

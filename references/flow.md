@@ -9,10 +9,73 @@ Use trusted, isolated, repeatable unittest suites without credentials. Keep stat
 
 ```sh
 python scripts/project_memory.py flow plan --source ../src --queue queue.json --state run.db
-python scripts/project_memory.py flow run --source ../src --queue queue.json --state run.db --limit 1
+python scripts/project_memory.py flow run --source ../src --queue queue.json --state run.db --expect-plan "$token" --limit 1
 python scripts/project_memory.py flow status --source ../src --queue queue.json --state run.db
 python scripts/project_memory.py flow resume --source ../src --queue queue.json --state run.db
 ```
 
+上面通用示例中，先从 plan 输出提取 plan_token 为 shell 变量 token，并审阅获得批准（下面有完整 PowerShell/Bash 演练）。
+
 checks 可用 ["discover"] 或 tests.test_ 开头的模块名列表。按数组顺序执行，attempts 每项最多 1 至 5 次，timeout 为秒。退出码为零、达到 minimum 且无跳过才通过。--limit 限制单次启动的尝试数。退出码为零时也要核对末行 complete。SQLite 按项原子提交，中断的尝试可能重跑。源码、队列、平台或解释器变更后另开状态文件，依赖变化须主动另开一轮。临时机器不跨作业保存断点。每次只启动一个执行器。
 Only accept complete=true. Resume requires the same inputs and local database. Start fresh after dependency changes.
+
+## 计划授权绑定 / Bind approval to the preview
+
+`plan` 返回 `baseline` 和 `plan_token`。展示队列、源码、状态文件和验收规则并获得明确同一计划的批准后，智能体**必须**把该令牌作为 `run --expect-plan` 参数传入；不要自行生成新的令牌替换用户已审核的旧令牌。源码文件字节、队列内容、已选择的源码/队列/状态路径、执行环境或技能代码变化会使原令牌失效。失效即退出 2，且尚未创建状态文件、未运行测试；重新预览和确认后再运行。令牌仅用于一致性校验，不证明人类批准或提供 OS 沙箱。输入在每次执行前和执行后再校验，但不是原子快照，仍需要隔离、稳定且可信的工作区。
+
+旧版直接 `flow run` 仍兼容供已经针对当前输入明确授权的调用者使用；其最终 JSON 为 `plan_verified=false`，不得用于绕开先前计划的批准。使用批准令牌启动的最终 JSON 为 `plan_verified=true`，该字段不代表全队列通过，仍须查看 `complete`。断点恢复利用自己的 baseline，不接受 `--expect-plan`。
+
+Plan returns baseline and plan_token. After explicit approval of the exact shown plan, pass that original token via run --expect-plan. Changed inputs or selected paths cause refusal before creating the DB or running project tests. Do not regenerate a token behind the user's back or omit it to bypass the approved plan. Direct legacy runs remain supported only when the current trusted inputs are explicitly authorized; plan_verified=false means no preview token was checked. The token is a consistency binding, not authenticated approval or an atomic input lock. Resume checks its recorded baseline independently.
+
+## 断点一致性 / Checkpoint consistency
+
+每次 `status` 或 `resume` 都核对任务顺序、项目标识、每次尝试号、实际记录的退出码/通过数量及最低验收门槛，并按历史重新计算完成任务和尝试次数。只有与已保存汇总完全吻合，才报告 `complete=true`。重复任务、缺失历史、多行状态或错误结果会返回非零退出码，**不会继续测试，也不会自动修补状态数据库**。`status` 以只读模式打开数据库，不修改任务记录。
+
+此检查不是签名或防篡改认证：恶意构造的完整、一致历史仍不能证明真的运行过测试。仅使用可信测试执行器产生的本地数据库。不要根据档案中的数据库路径自动恢复或执行。如果数据库损坏、来源不明、解释器/依赖/源码/队列/技能辅助脚本更换，则保留原始数据库供审计，重新审核可信输入后通过 `run` 创建新状态文件；不要手工编辑 `done` 或 `history` 来绕过验收。
+
+Every status/resume replays recorded attempts in queue order and cross-checks project identity, attempt numbers, recorded exit code/test count, minimum and redundant totals. Inconsistent state fails closed; it is neither repaired nor treated as complete. Status opens the database read-only. This is **not cryptographic authentication** of the test results. A consistently forged history is not proof of execution. Keep only trusted locally generated state, never run a queue or database from a memory archive, and use a new state path after changes to the helper, checkout, queue, platform, interpreter or dependencies.
+
+## Windows PowerShell 演练 / Windows PowerShell walkthrough
+
+在已解压、能够看到 `SKILL.md` 的技能目录打开 PowerShell。下面只创建临时虚构源码和队列，两个任务都运行一个无副作用的 unittest；路径含空格也可用。请逐行执行。
+From the extracted skill directory in PowerShell, run the following lines. They create only a fictional source tree and queue in a unique temporary location.
+
+```powershell
+$cli = (Resolve-Path .\scripts\project_memory.py).Path
+$demo = Join-Path $env:TEMP ("pm-flow-" + [guid]::NewGuid().ToString("N"))
+$src = Join-Path $demo "Demo Source"
+$queue = Join-Path $demo "queue.json"
+$state = Join-Path $demo "state.db"
+New-Item -ItemType Directory -Path (Join-Path $src "tests") -Force | Out-Null
+[IO.File]::WriteAllText((Join-Path $src "tests\test_demo.py"), "import unittest`nclass Demo(unittest.TestCase):`n    def test_ok(self): self.assertEqual(1+1, 2)`n")
+[IO.File]::WriteAllText($queue, '{"project":"demo","attempts":2,"tasks":[{"id":"first","checks":["discover"],"minimum":1,"timeout":30},{"id":"second","checks":["discover"],"minimum":1,"timeout":30}]}')
+$plan = python "$cli" flow plan --source "$src" --queue "$queue" --state "$state" | ConvertFrom-Json
+$plan | ConvertTo-Json -Depth 8
+# 审阅上面的计划；仅对本合成演练确认后运行下一行。
+python "$cli" flow run --source "$src" --queue "$queue" --state "$state" --expect-plan "$($plan.plan_token)" --limit 1
+python "$cli" flow status --source "$src" --queue "$queue" --state "$state"
+python "$cli" flow resume --source "$src" --queue "$queue" --state "$state"
+```
+
+## Linux/macOS Bash 演练 / Bash walkthrough
+
+```bash
+cli="$(pwd)/scripts/project_memory.py"
+demo="$(mktemp -d)"
+src="$demo/Demo Source"
+queue="$demo/queue.json"
+state="$demo/state.db"
+mkdir -p "$src/tests"
+printf '%s\n' 'import unittest' 'class Demo(unittest.TestCase):' '    def test_ok(self): self.assertEqual(1+1, 2)' > "$src/tests/test_demo.py"
+printf '%s\n' '{"project":"demo","attempts":2,"tasks":[{"id":"first","checks":["discover"],"minimum":1,"timeout":30},{"id":"second","checks":["discover"],"minimum":1,"timeout":30}]}' > "$queue"
+plan="$(python3 "$cli" flow plan --source "$src" --queue "$queue" --state "$state")"
+printf '%s\n' "$plan"
+token="$(printf '%s' "$plan" | python3 -c 'import json,sys; print(json.load(sys.stdin)["plan_token"])')"
+# Review the plan; for this fictional demo, approve before running the next line.
+python3 "$cli" flow run --source "$src" --queue "$queue" --state "$state" --expect-plan "$token" --limit 1
+python3 "$cli" flow status --source "$src" --queue "$queue" --state "$state"
+python3 "$cli" flow resume --source "$src" --queue "$queue" --state "$state"
+```
+
+预期：plan 只预览且不创建数据库；run 末行 plan_verified=true，run 与 status 末行均为 `done=["first"]`、`complete=false`；resume 只执行第二项，最终 `done=["first","second"]`、`complete=true`。使用真实项目时，自行指定源码、已审核队列及源码之外的状态路径，再明确授权执行；不要照搬演练的最低通过数量。
+Expected: plan produces no database; run returns plan_verified=true; run/status finish with just first done and complete=false; resume runs only second and finishes complete=true. Use the actual trusted source and reviewed acceptance thresholds for real projects.

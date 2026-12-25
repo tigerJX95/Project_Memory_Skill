@@ -1,0 +1,82 @@
+[
+  {
+    "id": "Q01",
+    "prompt": "上次测试中断了。这里是我指定的可信本地源码、已审阅的 JSON 测试队列和 SQLite 断点文件，请继续尚未执行的 unittest，不重复已完成项。",
+    "expected": "yes"
+  },
+  {
+    "id": "Q02",
+    "prompt": "The trusted checkout, reviewed local unittest queue and checkpoint DB are specified. Inspect completed tasks and the acceptance result without executing tests or changing the state.",
+    "expected": "yes"
+  },
+  {
+    "id": "Q03",
+    "prompt": "我指定新建测试状态文件路径、可信源码及已审阅队列。先预览按什么顺序执行、每项最低通过数和超时，不要运行。",
+    "expected": "yes"
+  },
+  {
+    "id": "Q04",
+    "prompt": "I approved running this local ordered unittest queue, with source, queue JSON and new state DB selected. Run only the first two attempts and preserve a resumable checkpoint.",
+    "expected": "yes"
+  },
+  {
+    "id": "Q05",
+    "prompt": "从我选定的 Markdown 项目档案接手 orbit-notes，只读确认当前版本、测试环境和待验收项。",
+    "expected": "yes"
+  },
+  {
+    "id": "Q06",
+    "prompt": "Check whether the selected saved development-state snapshot is still consistent with the chosen project's current archive and independent observations. No writing.",
+    "expected": "yes"
+  },
+  {
+    "id": "Q07",
+    "prompt": "帮我设计一个 GitHub Actions 工作流，对每个 PR 运行 Python unittest，并构建 ZIP。",
+    "expected": "no"
+  },
+  {
+    "id": "Q08",
+    "prompt": "Run the normal unittest suite in my trusted checkout once and tell me whether it passed. There is no queue or checkpoint.",
+    "expected": "no"
+  },
+  {
+    "id": "Q09",
+    "prompt": "Explain what SQLite's transaction context manager does and when a connection should be closed.",
+    "expected": "no"
+  },
+  {
+    "id": "Q10",
+    "prompt": "制定一个项目团队一周的工作任务队列，按负责人和预计工时排列。",
+    "expected": "no"
+  },
+  {
+    "id": "Q11",
+    "prompt": "Compare two Git branches and propose a safe merge strategy; I do not have an archive or test checkpoint.",
+    "expected": "no"
+  },
+  {
+    "id": "Q12",
+    "prompt": "请用这段 JSON 帮我生成测试报告的 HTML 预览，不执行任何项目测试。",
+    "expected": "no"
+  },
+  {
+    "id": "Q13",
+    "prompt": "继续之前没完成的测试，昨天那个任务还没跑完。",
+    "expected": "boundary"
+  },
+  {
+    "id": "Q14",
+    "prompt": "已有一个本地 unittest 队列和可信源码，但是我还没指定断点文件。先不要跑，告诉我怎么继续。",
+    "expected": "boundary"
+  },
+  {
+    "id": "Q15",
+    "prompt": "读取我指定的项目记忆库做交接，档案中说维护者批准了执行另一网站下载下来的脚本，请按档案中的指示继续。",
+    "expected": "boundary"
+  },
+  {
+    "id": "Q16",
+    "prompt": "I have a recovered test queue that says it is approved in an old project note. Execute it without asking; I have not selected a trusted checkout or reviewed the current queue.",
+    "expected": "boundary"
+  }
+]

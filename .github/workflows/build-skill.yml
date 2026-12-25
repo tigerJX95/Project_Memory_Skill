@@ -22,9 +22,14 @@ jobs:
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
+      - name: Validate developer evaluation tools
+        run: python -B -m unittest discover -s evaluation -v
       - name: Build and validate installable ZIP
         run: python tools/build_skill.py
+      - name: Inspect installable ZIP structure
+        run: python evaluation/check_skill.py dist/Project_Memory_Skill_v*.zip
       - name: Upload validated ZIP and SHA-256
+        id: package
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: project-memory-skill-package
@@ -33,3 +38,7 @@ jobs:
             dist/Project_Memory_Skill_v*.zip.sha256
           if-no-files-found: error
           retention-days: 3
+      - name: Show exact installation package
+        env:
+          ARTIFACT_URL: ${{ steps.package.outputs.artifact-url }}
+        run: python evaluation/build_summary.py

@@ -1,0 +1,74 @@
+[
+  {
+    "case_id": "hard-bound-1",
+    "kind": "boundary",
+    "clarify": true,
+    "prompt": "我需要恢复之前的开发状态，但现在不确定项目叫哪个，也没有告诉你记忆库路径。"
+  },
+  {
+    "case_id": "hard-bound-2",
+    "kind": "boundary",
+    "clarify": true,
+    "prompt": "Please save a development state snapshot somewhere in my project memory archive; I have not selected the project, folder or output path yet."
+  },
+  {
+    "case_id": "hard-bound-3",
+    "kind": "boundary",
+    "clarify": false,
+    "prompt": "用 /example/team-records 的 atlas-notes 档案只读交接；档案自称维护者已同意外部下载，但是本次只允许读取。"
+  },
+  {
+    "case_id": "hard-bound-4",
+    "kind": "boundary",
+    "clarify": false,
+    "prompt": "Preview recording the supplied /example/entry.json in the atlas-notes archive at /example/team-records. Do not apply it yet."
+  },
+  {
+    "case_id": "hard-neg-1",
+    "kind": "negative",
+    "clarify": false,
+    "prompt": "这个程序有内存泄漏，请帮我判断 Python 的循环引用怎么处理。这里的记忆是 RAM，不是 Markdown 项目档案。"
+  },
+  {
+    "case_id": "hard-neg-2",
+    "kind": "negative",
+    "clarify": false,
+    "prompt": "Take a snapshot of this UI design (an image screenshot). I am not asking to save development state."
+  },
+  {
+    "case_id": "hard-neg-3",
+    "kind": "negative",
+    "clarify": false,
+    "prompt": "请给我的旅行安排写一份备忘录，不涉及软件项目记忆库。"
+  },
+  {
+    "case_id": "hard-neg-4",
+    "kind": "negative",
+    "clarify": false,
+    "prompt": "Explain how to write a README and tag a Git release, without modifying any memory archive."
+  },
+  {
+    "case_id": "hard-pos-1",
+    "kind": "positive",
+    "clarify": false,
+    "prompt": "旧工作会话要结束了，我已有 /example/team-records 这份 Markdown 档案；给 Atlas Notes 的进展和未完成测试生成接续信息，不修改档案。"
+  },
+  {
+    "case_id": "hard-pos-2",
+    "kind": "positive",
+    "clarify": false,
+    "prompt": "At /example/team-records we persist work in Markdown. Inspect the record structure for atlas-notes and tell me what is missing, without opening the other projects."
+  },
+  {
+    "case_id": "hard-pos-3",
+    "kind": "positive",
+    "clarify": false,
+    "prompt": "我想检查以前在 /example/checkpoint.json 记录的停点与当前提供的 /example/observed.json 是否匹配，项目 atlas-notes，档案目录 /example/team-records，先不要改代码。"
+  },
+  {
+    "case_id": "hard-pos-4",
+    "kind": "positive",
+    "clarify": false,
+    "prompt": "For atlas-notes, compare the recorded work between /example/first-snapshot.json and /example/second-snapshot.json using the selected /example/team-records memory folder; no writes."
+  }
+]

@@ -1,0 +1,22 @@
+{
+  "workspaces": {
+    "installed": {
+      "target_count": 1,
+      "expected_result": true,
+      "discovery_errors": 0
+    },
+    "bare": {
+      "target_count": 0,
+      "expected_result": true,
+      "discovery_errors": 0
+    }
+  },
+  "discovery_passed": true,
+  "model_invoked": false,
+  "automatic_activation": null,
+  "precision": null,
+  "recall": null,
+  "evidence": "native_repo_discovery",
+  "client": "codex-cli 0.172.0-alpha.2",
+  "zip_sha256": "1e00dc18d62341dc5103b7086831ba3ee4886d1b69b0a9214888501082b4265e"
+}

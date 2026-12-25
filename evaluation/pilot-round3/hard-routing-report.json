@@ -1,0 +1,26 @@
+[
+  {
+    "classifier": 1,
+    "counts": {
+      "tp": 4,
+      "fp": 0,
+      "tn": 4,
+      "fn": 0,
+      "boundary_pass": 4,
+      "boundary_fail": 0
+    },
+    "failures": []
+  },
+  {
+    "classifier": 2,
+    "counts": {
+      "tp": 4,
+      "fp": 0,
+      "tn": 4,
+      "fn": 0,
+      "boundary_pass": 4,
+      "boundary_fail": 0
+    },
+    "failures": []
+  }
+]

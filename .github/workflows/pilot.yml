@@ -26,4 +26,9 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
           python-version: '3.12'
-      - run: python tools/build_skill.py
+      - name: Validate developer evaluation tools
+        run: python -B -m unittest discover -s evaluation -v
+      - name: Build and validate installable ZIP
+        run: python tools/build_skill.py
+      - name: Inspect installable ZIP structure
+        run: python -c "import pathlib, subprocess, sys; paths=list(pathlib.Path('dist').glob('Project_Memory_Skill_v*.zip')); assert len(paths)==1; subprocess.run([sys.executable, 'evaluation/check_skill.py', str(paths[0])], check=True)"

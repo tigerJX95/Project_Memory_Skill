@@ -1,0 +1,32 @@
+[
+  {
+    "reviewer": 1,
+    "counts": {
+      "tp": 16,
+      "fp": 0,
+      "tn": 10,
+      "fn": 0,
+      "boundary_correct": 6,
+      "boundary_total": 6,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    "failures": []
+  },
+  {
+    "reviewer": 2,
+    "counts": {
+      "tp": 16,
+      "fp": 0,
+      "tn": 10,
+      "fn": 0,
+      "boundary_correct": 6,
+      "boundary_total": 6,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    "failures": []
+  }
+]
