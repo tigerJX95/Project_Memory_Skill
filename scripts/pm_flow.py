@@ -10,6 +10,30 @@ import subprocess
 import sys
 
 
+# Selected runtime selectors only. Do not enumerate arbitrary environment
+# variables (which often contain credentials), read dependency directories,
+# or print the selected values. This is not a full environment attestation.
+ENVIRONMENT_KEYS = (
+    "PATH", "PYTHONPATH", "PYTHONHOME", "PYTHONUSERBASE", "PYTHONNOUSERSITE",
+    "PYTHONSAFEPATH", "PYTHONHASHSEED", "PYTHONOPTIMIZE", "PYTHONWARNINGS",
+    "PYTHONUTF8", "PYTHONCOERCECLOCALE", "PYTHONPLATLIBDIR", "PYTHONEXECUTABLE",
+    "VIRTUAL_ENV", "CONDA_PREFIX", "QT_QPA_PLATFORM", "QT_PLUGIN_PATH",
+    "QT_QPA_PLATFORM_PLUGIN_PATH", "QML_IMPORT_PATH", "QML2_IMPORT_PATH",
+    "LD_LIBRARY_PATH", "LD_PRELOAD", "DYLD_LIBRARY_PATH",
+    "DYLD_FALLBACK_LIBRARY_PATH", "DYLD_INSERT_LIBRARIES",
+)
+
+
+def environment_selector_bytes():
+    # JSON keeps unset/null distinct from an explicitly empty string.
+    return json.dumps({
+        "python": sys.version, "executable": sys.executable,
+        "prefix": sys.prefix, "base_prefix": sys.base_prefix,
+        "platform": platform.platform(),
+        "selectors": {name: os.environ.get(name) for name in ENVIRONMENT_KEYS},
+    }, ensure_ascii=True, sort_keys=True, separators=(",", ":")).encode("ascii")
+
+
 def register(commands):
     p = commands.add_parser("flow", help="Plan, run or resume a local test queue")
     p.add_argument("mode", choices=["plan", "run", "resume", "status"])
@@ -23,8 +47,7 @@ def register(commands):
 
 def fingerprint(root, raw):
     h = hashlib.sha256(raw)
-    h.update(repr((sys.version, sys.executable, platform.platform(),
-                   os.getenv("QT_QPA_PLATFORM"))).encode())
+    h.update(environment_selector_bytes())
     for path in [Path(__file__), Path(__file__).with_name("project_memory.py")]:
         h.update(path.read_bytes())
     for path in sorted(root.rglob("*")):
@@ -160,7 +183,8 @@ def execute(a):
     token = plan_token(key, root, queue_path, state, a.limit)
     if a.mode == "plan":
         print(json.dumps(dict(queue=q, baseline=key, plan_token=token,
-                              max_attempts_this_run=a.limit)))
+                              max_attempts_this_run=a.limit,
+                              environment_keys_checked=list(ENVIRONMENT_KEYS))))
         return
     if a.mode == "run":
         if a.expect_plan is not None and a.expect_plan not in {
