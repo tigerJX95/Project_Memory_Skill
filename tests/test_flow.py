@@ -7,6 +7,7 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 cli = Path(__file__).resolve().parents[1] / 'scripts/project_memory.py'
@@ -47,6 +48,94 @@ class Flow(unittest.TestCase):
             state = json.loads(db.execute('SELECT data FROM progress').fetchone()[0])
             mutate(state)
             db.execute('UPDATE progress SET data=?', (json.dumps(state),))
+
+    def test_interrupted_attempt_remains_visible_and_blocks_resume(self):
+        marker = self.base/'started'
+        gate = self.base/'release-child'
+        child_done = self.base/'child-done'
+        self.file.write_text(
+            "import time, unittest\nfrom pathlib import Path\nclass Case(unittest.TestCase):\n"
+            " def test_ok(self):\n"
+            f"  with Path({str(marker)!r}).open('a') as f: f.write('ran\\n')\n"
+            f"  while not Path({str(gate)!r}).exists(): time.sleep(.02)\n"
+            f"  Path({str(child_done)!r}).write_text('done')\n")
+        for task in self.tasks:
+            task['timeout'] = 30
+        plan = self.call('plan', '--limit', '1')
+        proc = subprocess.Popen([sys.executable, '-B', str(cli), 'flow', 'run',
+                            '--source', 'source', '--queue', 'q', '--state', 'db',
+                            '--limit', '1', '--expect-plan', plan['plan_token']],
+                            cwd=self.base, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        def wait_for(path):
+            end = time.monotonic() + 10
+            while not path.exists() or not path.read_text():
+                self.assertLess(time.monotonic(), end, f"Timed out waiting for {path.name}")
+                time.sleep(.02)
+        try:
+            wait_for(marker)
+            db = self.base/'db'
+            before = db.read_bytes()
+            before_mtime = db.stat().st_mtime_ns
+            active_status = self.call('status')
+            self.assertEqual(active_status['pending_attempt'], {'task':'a','attempt':1})
+            self.assertTrue(active_status['resume_blocked'])
+            self.assertFalse(active_status['complete'])
+            self.assertIn('Unresolved pending attempt', self.call('resume',code=2))
+            self.assertEqual(marker.read_text().splitlines(), ['ran'])
+            proc.kill()
+            proc.wait(timeout=10)
+            gate.touch()
+            wait_for(child_done)
+            stopped_status = self.call('status')
+            self.assertEqual(stopped_status['pending_attempt'], {'task':'a','attempt':1})
+            self.assertEqual(stopped_status['history'], [])
+            self.assertEqual(stopped_status['done'], [])
+            self.assertEqual(stopped_status['attempts'], {})
+            self.assertTrue(stopped_status['resume_blocked'])
+            self.assertIn('Unresolved pending attempt', self.call('resume',code=2))
+            self.assertEqual(marker.read_text().splitlines(), ['ran'])
+            self.assertEqual(db.read_bytes(), before)
+            self.assertEqual(db.stat().st_mtime_ns, before_mtime)
+        finally:
+            gate.touch()
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait(timeout=10)
+
+    def test_pending_marker_wrong_task_or_attempt_rejected(self):
+        self.call('run','--limit','1')
+        for bad in ({'task':'a','attempt':2}, {'task':'b','attempt':2},
+                    {'task':'b','attempt':True}, {'task':'b'}, 'pending'):
+            self.alter(lambda s: s.update(pending_attempt=bad))
+            before = (self.base/'db').read_bytes()
+            for mode in ('status','resume'):
+                self.assertIn('Invalid pending attempt', self.call(mode,code=2))
+            self.assertEqual((self.base/'db').read_bytes(), before)
+
+    def test_valid_current_pending_blocks_without_writes(self):
+        self.call('run','--limit','1')
+        self.alter(lambda s: s.update(pending_attempt={'task':'b','attempt':1}))
+        before = (self.base/'db').read_bytes()
+        result = self.call('status')
+        self.assertEqual(result['done'],['a'])
+        self.assertTrue(result['resume_blocked'])
+        self.assertFalse(result['complete'])
+        self.assertIn('Unresolved pending attempt',self.call('resume',code=2))
+        self.assertEqual((self.base/'db').read_bytes(), before)
+
+    def test_pending_after_completion_is_inconsistent(self):
+        self.call('run')
+        self.alter(lambda s: s.update(pending_attempt={'task':'b','attempt':2}))
+        self.assertIn('Invalid pending attempt',self.call('status',code=2))
+
+    def test_normal_attempt_clears_pending_and_can_resume(self):
+        result = self.call('run','--limit','1')
+        self.assertIsNone(result['pending_attempt'])
+        self.assertFalse(result['resume_blocked'])
+        final = self.call('resume')
+        self.assertTrue(final['complete'])
+        self.assertIsNone(final['pending_attempt'])
+        self.assertFalse(final['resume_blocked'])
 
     def test_duplicate_done_cannot_complete(self):
         self.call('run','--limit','1')
@@ -261,6 +350,7 @@ class Flow(unittest.TestCase):
             state = json.loads(db.execute('SELECT data FROM progress').fetchone()[0])
         self.assertEqual(state['done'], [])
         self.assertEqual(state['history'], [])
+        self.assertEqual(state['pending_attempt'], {'task':'a','attempt':1})
         self.assertIn('Baseline changed', self.call('status', *args, code=2))
 
     def test_no_dependency_evidence_default_is_empty(self):

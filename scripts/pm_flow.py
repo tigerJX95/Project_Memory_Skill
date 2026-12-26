@@ -136,10 +136,12 @@ def validate_checkpoint(s, q, key):
     This detects inconsistent state, not a deliberately fabricated coherent
     history. A checkpoint is local, trusted test evidence, not signed proof.
     """
-    if not isinstance(s, dict) or set(s) != {"baseline", "project", "done", "attempts", "history"}:
+    if not isinstance(s, dict) or "baseline" not in s:
         raise ValueError("Invalid checkpoint structure")
     if s["baseline"] != key:
         raise ValueError("Baseline changed. Start a new run with a new state path.")
+    if set(s) != {"baseline", "project", "done", "attempts", "history", "pending_attempt"}:
+        raise ValueError("Invalid checkpoint structure")
     if s["project"] != q["project"] or not isinstance(s["history"], list):
         raise ValueError("Invalid checkpoint project or history")
     done, attempts = [], {}
@@ -176,7 +178,24 @@ def validate_checkpoint(s, q, key):
             or any(type(n) is not int for n in s["attempts"].values())
             or s["done"] != done or s["attempts"] != attempts):
         raise ValueError("Invalid checkpoint totals; recorded history does not match")
-    return len(done) == len(q["tasks"])
+    pending = s["pending_attempt"]
+    if pending is not None:
+        if (not isinstance(pending, dict) or set(pending) != {"task", "attempt"}
+                or len(done) >= len(q["tasks"])):
+            raise ValueError("Invalid pending attempt")
+        expected = q["tasks"][len(done)]["id"]
+        n = attempts.get(expected, 0) + 1
+        if (pending["task"] != expected or type(pending["attempt"]) is not int
+                or pending["attempt"] != n or n > q["attempts"]):
+            raise ValueError("Invalid pending attempt")
+    return len(done) == len(q["tasks"]) and pending is None
+
+
+def read_checkpoint(db):
+    rows = db.execute("SELECT data FROM progress LIMIT 2").fetchall()
+    if len(rows) != 1:
+        raise ValueError("Invalid checkpoint row count")
+    return json.loads(rows[0][0])
 
 
 def check(root, task):
@@ -246,22 +265,24 @@ def execute(a):
         if a.mode == "run":
             db.execute("CREATE TABLE progress(data TEXT)")
             db.execute("INSERT INTO progress VALUES (?)", (json.dumps(dict(
-                baseline=key, project=q["project"], done=[], attempts={}, history=[])),))
+                baseline=key, project=q["project"], done=[], attempts={}, history=[],
+                pending_attempt=None)),))
             db.commit()
         count = 0
         while True:
             db.execute("BEGIN" if a.mode == "status" else "BEGIN IMMEDIATE")
-            rows = db.execute("SELECT data FROM progress LIMIT 2").fetchall()
-            if len(rows) != 1:
-                raise ValueError("Invalid checkpoint row count")
-            s = json.loads(rows[0][0])
+            s = read_checkpoint(db)
             complete = validate_checkpoint(s, q, key)
             if a.mode == "status" or complete or count == a.limit:
-                result = dict(s, complete=complete, dependency_evidence=evidence)
+                result = dict(s, complete=complete, dependency_evidence=evidence,
+                              resume_blocked=s["pending_attempt"] is not None)
                 if a.mode == "run":
                     result["plan_verified"] = a.expect_plan is not None
                 print(json.dumps(result))
                 return
+            if s["pending_attempt"] is not None:
+                raise ValueError("Unresolved pending attempt. Inspect status; verify the previous executor "
+                                 "and test processes are stopped, then review a new run/state path.")
             t = q["tasks"][len(s["done"])]
             name = t["id"]
             n = s["attempts"].get(name, 0) + 1
@@ -270,10 +291,22 @@ def execute(a):
             if (fingerprint(root, raw, dependency_evidence(a.dependency_evidence, state)) != key
                     or queue_path.read_bytes() != raw):
                 raise ValueError("Inputs changed before test")
+            # Commit intent before launching the child. An abrupt death leaves
+            # a durable uncertain attempt, never an empty/retryable checkpoint.
+            # A second executor sees this marker rather than launching again.
+            s["pending_attempt"] = {"task": name, "attempt": n}
+            db.execute("UPDATE progress SET data=?", (json.dumps(s),))
+            db.commit()
             ok, detail = check(root, t)
             if (fingerprint(root, raw, dependency_evidence(a.dependency_evidence, state)) != key
                     or queue_path.read_bytes() != raw):
                 raise ValueError("Inputs changed during test")
+            db.execute("BEGIN IMMEDIATE")
+            current = read_checkpoint(db)
+            validate_checkpoint(current, q, key)
+            if current != s:
+                raise ValueError("Checkpoint changed during test")
+            s["pending_attempt"] = None
             s["attempts"][name] = n
             s["history"].append(dict(task=name, attempt=n, ok=ok, result=detail))
             if ok:
