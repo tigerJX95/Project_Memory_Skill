@@ -6,6 +6,7 @@ from pathlib import Path
 import platform
 import re
 import sqlite3
+import stat
 import subprocess
 import sys
 
@@ -42,12 +43,54 @@ def register(commands):
     p.add_argument("--state", required=True, type=Path)
     p.add_argument("--limit", type=int, help="Maximum attempts this invocation; explicit plan limit must match run")
     p.add_argument("--expect-plan", help="Token returned by the approved flow plan (run only)")
+    p.add_argument("--dependency-evidence", action="append", type=Path, default=[],
+                   help="Explicit non-secret regular file to bind (repeatable; use same files for all modes)")
     p.set_defaults(handler=dispatch, lang="en")
 
 
-def fingerprint(root, raw):
+MAX_EVIDENCE_FILES = 32
+MAX_EVIDENCE_BYTES = 16 * 1024 * 1024
+MAX_EVIDENCE_TOTAL = 64 * 1024 * 1024
+
+
+def dependency_evidence(paths, state):
+    """Bind only explicitly selected file identities and bytes; never scan dependencies."""
+    if len(paths) > MAX_EVIDENCE_FILES:
+        raise ValueError("Too many dependency evidence files (maximum 32)")
+    files = {}
+    total = 0
+    for supplied in paths:
+        if supplied.is_symlink():
+            raise ValueError("Dependency evidence must not be a symbolic link")
+        path = supplied.resolve(strict=True)
+        if path == state or path in files:
+            raise ValueError("Duplicate dependency evidence or state file used as evidence")
+        info = path.stat()
+        if not stat.S_ISREG(info.st_mode):
+            raise ValueError("Dependency evidence must be a regular file")
+        if info.st_size > MAX_EVIDENCE_BYTES or total + info.st_size > MAX_EVIDENCE_TOTAL:
+            raise ValueError("Dependency evidence size limit exceeded")
+        with path.open("rb") as handle:
+            before = os.fstat(handle.fileno())
+            if not stat.S_ISREG(before.st_mode):
+                raise ValueError("Dependency evidence must be a regular file")
+            data = handle.read(min(MAX_EVIDENCE_BYTES, MAX_EVIDENCE_TOTAL - total) + 1)
+            after = os.fstat(handle.fileno())
+        if len(data) > MAX_EVIDENCE_BYTES or total + len(data) > MAX_EVIDENCE_TOTAL:
+            raise ValueError("Dependency evidence size limit exceeded")
+        if (before.st_size != len(data) or after.st_size != len(data)
+                or before.st_mtime_ns != after.st_mtime_ns):
+            raise ValueError("Dependency evidence changed while being read")
+        total += len(data)
+        files[path] = hashlib.sha256(data).hexdigest()
+    return [{"path": str(p), "sha256": files[p]} for p in sorted(files)]
+
+
+def fingerprint(root, raw, evidence):
     h = hashlib.sha256(raw)
     h.update(environment_selector_bytes())
+    h.update(json.dumps(["dependency-evidence-v1", evidence], ensure_ascii=True,
+                        separators=(",", ":")).encode("ascii"))
     for path in [Path(__file__), Path(__file__).with_name("project_memory.py")]:
         h.update(path.read_bytes())
     for path in sorted(root.rglob("*")):
@@ -179,12 +222,14 @@ def execute(a):
         raise ValueError("Invalid source, state location or limit")
     raw = queue_path.read_bytes()
     q = validate(raw)
-    key = fingerprint(root, raw)
+    evidence = dependency_evidence(a.dependency_evidence, state)
+    key = fingerprint(root, raw, evidence)
     token = plan_token(key, root, queue_path, state, a.limit)
     if a.mode == "plan":
         print(json.dumps(dict(queue=q, baseline=key, plan_token=token,
                               max_attempts_this_run=a.limit,
-                              environment_keys_checked=list(ENVIRONMENT_KEYS))))
+                              environment_keys_checked=list(ENVIRONMENT_KEYS),
+                              dependency_evidence=evidence)))
         return
     if a.mode == "run":
         if a.expect_plan is not None and a.expect_plan not in {
@@ -212,7 +257,7 @@ def execute(a):
             s = json.loads(rows[0][0])
             complete = validate_checkpoint(s, q, key)
             if a.mode == "status" or complete or count == a.limit:
-                result = dict(s, complete=complete)
+                result = dict(s, complete=complete, dependency_evidence=evidence)
                 if a.mode == "run":
                     result["plan_verified"] = a.expect_plan is not None
                 print(json.dumps(result))
@@ -222,10 +267,12 @@ def execute(a):
             n = s["attempts"].get(name, 0) + 1
             if n > q["attempts"]:
                 raise ValueError("Attempt limit: " + name)
-            if fingerprint(root, raw) != key or queue_path.read_bytes() != raw:
+            if (fingerprint(root, raw, dependency_evidence(a.dependency_evidence, state)) != key
+                    or queue_path.read_bytes() != raw):
                 raise ValueError("Inputs changed before test")
             ok, detail = check(root, t)
-            if fingerprint(root, raw) != key or queue_path.read_bytes() != raw:
+            if (fingerprint(root, raw, dependency_evidence(a.dependency_evidence, state)) != key
+                    or queue_path.read_bytes() != raw):
                 raise ValueError("Inputs changed during test")
             s["attempts"][name] = n
             s["history"].append(dict(task=name, attempt=n, ok=ok, result=detail))
