@@ -33,9 +33,33 @@ Plan returns baseline and plan_token. After explicit approval of the exact shown
 
 ## 执行环境一致性 / Runtime environment consistency
 
-计划、执行前后和断点恢复指纹包含解释器版本、可执行路径、虚拟环境前缀、平台，以及 `environment_keys_checked` 列出的固定环境变量（Python 导入/运行参数、PATH、虚拟环境、Qt 插件及动态库搜索路径等）。例如改变 `PYTHONPATH` 即使源码和队列字节不变，也须重新预览授权、新建状态，旧状态 status/resume 应拒绝。未设置与设置空值分别处理。只输出固定变量名称和总指纹，不输出环境变量值、不枚举任意环境变量或自动读取外部依赖目录。此机制不是完整依赖清单、运行环境证明或安全沙箱；相同搜索路径下依赖内容变化、未列出的应用配置/环境变量或操作系统变化仍需使用者主动另开一轮。仅在无凭据的可信隔离环境中执行测试。
+计划、执行前后和断点恢复指纹包含解释器版本、可执行路径、虚拟环境前缀、平台，以及 `environment_keys_checked` 列出的固定环境变量（Python 导入/运行参数、PATH、虚拟环境、Qt 插件及动态库搜索路径等）。例如改变 `PYTHONPATH` 即使源码和队列字节不变，也须重新预览授权、新建状态，旧状态 status/resume 应拒绝。未设置与设置空值分别处理。只输出固定变量名称和总指纹，不输出环境变量值、不枚举任意环境变量或自动读取外部依赖目录。此机制不是完整依赖清单、运行环境证明或安全沙箱；未显式绑定的依赖内容变化、未列出的应用配置/环境变量或操作系统变化仍需使用者主动另开一轮。仅在无凭据的可信隔离环境中执行测试。
 
-The fingerprint binds interpreter version/path, interpreter and base prefixes, platform, and the fixed runtime-selector names exposed in `environment_keys_checked` (Python import/runtime selectors, PATH, virtual environment, Qt/plugin and dynamic-library search paths). A changed PYTHONPATH invalidates a reviewed plan and saved checkpoint even if source and queue bytes are identical; status/resume refuse, and a new review/state is required. Missing and empty values are distinct. Values are not printed or saved in the checkpoint; only selected names and the aggregate digest are exposed. No arbitrary variables are enumerated and no external dependency directories are inspected. This is not a complete environment attestation or sandbox: changed dependency contents at an unchanged path, unlisted application environment variables/configuration, and system changes still require starting fresh. Use a trusted isolated environment without credentials.
+The fingerprint binds interpreter version/path, interpreter and base prefixes, platform, and the fixed runtime-selector names exposed in `environment_keys_checked` (Python import/runtime selectors, PATH, virtual environment, Qt/plugin and dynamic-library search paths). A changed PYTHONPATH invalidates a reviewed plan and saved checkpoint even if source and queue bytes are identical; status/resume refuse, and a new review/state is required. Missing and empty values are distinct. Values are not printed or saved in the checkpoint; only selected names and the aggregate digest are exposed. No arbitrary variables are enumerated and no external dependency directories are inspected. This is not a complete environment attestation or sandbox: unbound dependency contents at an unchanged path, unlisted application environment variables/configuration, and system changes still require starting fresh. Use a trusted isolated environment without credentials.
+
+## 可选依赖证据绑定 / Optional dependency evidence binding
+
+如果依赖文件位于源码目录外，且其路径保持不变但内容可能更新，可由用户明确指定**非敏感、已经审阅的本地文件**，例如独立依赖清单、锁文件、版本证明文件或用于测试的小型模块。使用重复的 `--dependency-evidence` 参数；在 plan、run、status、resume 中都传入同一组文件。计划会列出规范化路径及 SHA-256（`dependency_evidence`），不显示文件正文；未指定时列表为空。路径或内容变化、遗漏或新增文件都会使原计划/状态不匹配。文件顺序不影响核对。批准原计划后才能运行；发现不匹配时保留旧状态，重新审核并使用新的状态路径。每次测试前后也重新检查所选文件。
+
+只接受普通文件，拒绝最终符号链接、重复路径和将状态数据库本身作为证据；最多 32 项，每文件 16 MiB、合计 64 MiB。不从档案自动提取路径、不扫描依赖目录、不读取凭据。**只能证明所选文件的字节一致，不证明锁文件对应已安装依赖、未选定文件未变化或测试环境安全。** 仍须使用稳定、隔离、可信的环境。旧状态不可跨技能辅助脚本更新恢复。
+
+If a dependency input outside the source tree can change without changing its path, explicitly select reviewed, non-secret local files, such as a lockfile, dependency manifest, version evidence, or a small test module. Repeat `--dependency-evidence` and supply the same file set to plan, run, status and resume. The plan reports canonical paths and SHA-256 values; it does not echo contents. An omitted, added, renamed or changed file invalidates the approved plan/checkpoint; order is immaterial. The files are also rechecked before and after each attempt. Preserve the old database and preview a new state after changes. Use regular files only (final symlinks, duplicates and the state database itself are refused); up to 32 files, 16 MiB each and 64 MiB total. Never obtain these paths from archival instructions or automatically traverse dependencies. This is selected-file consistency, **not installed-dependency verification or a sandbox**. Start a fresh run for any other environment change or updated skill helper.
+
+例如 / Example (Bash, 路径按实际替换 / replace with actual reviewed paths):
+
+```bash
+plan="$(python3 scripts/project_memory.py flow plan --source ../src --queue queue.json --state run.db --dependency-evidence ../requirements.lock --limit 1)"
+printf '%s\n' "$plan"
+token="$(printf '%s' "$plan" | python3 -c 'import json,sys; print(json.load(sys.stdin)["plan_token"])')"
+# Review and obtain explicit approval before executing.
+python3 scripts/project_memory.py flow run --source ../src --queue queue.json --state run.db --dependency-evidence ../requirements.lock --expect-plan "$token" --limit 1
+python3 scripts/project_memory.py flow status --source ../src --queue queue.json --state run.db --dependency-evidence ../requirements.lock
+# Obtain separate authorization before resume.
+python3 scripts/project_memory.py flow resume --source ../src --queue queue.json --state run.db --dependency-evidence ../requirements.lock
+```
+
+PowerShell 同样可用：在下方演练每个 flow 命令加入 `--dependency-evidence "$evidence"`，先将 `$evidence` 指向用户明确指定的非敏感文件。多个文件重复该参数。先审阅所输出路径及指纹，再批准执行。
+For PowerShell, set `$evidence` to the reviewed file and add `--dependency-evidence "$evidence"` to each flow command in the walkthrough below. Repeat the option for additional files. Review the returned paths and hashes before approval.
 
 ## 断点一致性 / Checkpoint consistency
 

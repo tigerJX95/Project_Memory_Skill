@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -169,6 +170,103 @@ class Flow(unittest.TestCase):
             self.assertEqual(marker.read_text().splitlines(), ['approved'])
         self.assertTrue(self.call('resume',env_overrides=approved)['complete'])
         self.assertEqual(marker.read_text().splitlines(), ['approved','approved'])
+
+    def test_dependency_bytes_change_invalidates_approved_plan(self):
+        marker = self.dependency_fixture()
+        dep = self.base / "approved/pm_flow_fixture_dependency.py"
+        env = {"PYTHONPATH": str(dep.parent)}
+        args = ("--dependency-evidence", str(dep))
+        original = dep.read_bytes()
+        plan = self.call('plan', '--limit', '1', *args, env_overrides=env)
+        self.assertEqual(plan["dependency_evidence"], [
+            {"path": str(dep.resolve()), "sha256": hashlib.sha256(original).hexdigest()}])
+        self.assertNotIn("LABEL = ", json.dumps(plan))
+        dep.write_text("LABEL = 'changed'\n")
+        self.assertIn('Plan changed', self.call('run', '--limit', '1', *args,
+                        '--expect-plan', plan['plan_token'], env_overrides=env, code=2))
+        self.assertFalse((self.base/'db').exists())
+        self.assertFalse(marker.exists())
+        dep.write_bytes(original)
+        self.assertTrue(self.call('run', '--limit', '1', *args,
+                        '--expect-plan', plan['plan_token'], env_overrides=env)['plan_verified'])
+        self.assertEqual(marker.read_text().splitlines(), ['approved'])
+
+    def test_dependency_bytes_change_or_omission_invalidates_checkpoint(self):
+        marker = self.dependency_fixture()
+        dep = self.base / "approved/pm_flow_fixture_dependency.py"
+        env = {"PYTHONPATH": str(dep.parent)}
+        args = ('--dependency-evidence', str(dep))
+        original = dep.read_bytes()
+        self.call('run', '--limit', '1', *args, env_overrides=env)
+        db = self.base/'db'
+        before = db.read_bytes()
+        dep.write_text("LABEL = 'changed'\n")
+        for mode in ('status', 'resume'):
+            self.assertIn('Baseline changed', self.call(mode, *args, env_overrides=env, code=2))
+            self.assertIn('Baseline changed', self.call(mode, env_overrides=env, code=2))
+            self.assertEqual(db.read_bytes(), before)
+            self.assertEqual(marker.read_text().splitlines(), ['approved'])
+        dep.write_bytes(original)
+        self.assertTrue(self.call('resume', *args, env_overrides=env)['complete'])
+        self.assertEqual(marker.read_text().splitlines(), ['approved', 'approved'])
+
+    def test_dependency_file_identity_and_order(self):
+        first = self.base/'first dependency.txt'
+        second = self.base/'other dependency.txt'
+        first.write_text('same bytes')
+        second.write_bytes(first.read_bytes())
+        a = ('--dependency-evidence', str(first))
+        b = ('--dependency-evidence', str(second))
+        plan = self.call('plan', *a, *b)
+        self.assertEqual(plan['plan_token'], self.call('plan', *b, *a)['plan_token'])
+        single = self.call('plan', *a)
+        self.assertNotEqual(single['plan_token'], self.call('plan', *b)['plan_token'])
+        self.assertIn('Plan changed', self.call('run', *b, '--expect-plan',
+                                               single['plan_token'], code=2))
+        self.assertIn('Plan changed', self.call('run', '--expect-plan',
+                                               single['plan_token'], code=2))
+        self.assertFalse((self.base/'db').exists())
+
+    def test_dependency_evidence_rejects_invalid_selection(self):
+        first = self.base/'dep.txt'
+        first.write_text('file')
+        args = ('--dependency-evidence', str(first))
+        self.assertIn('Duplicate dependency evidence', self.call('plan', *args, *args, code=2))
+        self.assertIn('regular file', self.call('plan', '--dependency-evidence', str(self.base), code=2))
+        self.call('plan', '--dependency-evidence', 'missing.txt', code=2)
+        self.assertIn('Too many dependency evidence', self.call('plan', *(args*33), code=2))
+        with first.open('wb') as f:
+            f.truncate(16*1024*1024+1)
+        self.assertIn('size limit', self.call('plan', *args, code=2))
+        self.assertFalse((self.base/'db').exists())
+
+    def test_dependency_evidence_state_cannot_be_selected(self):
+        self.call('run','--limit','1')
+        before = (self.base/'db').read_bytes()
+        self.assertIn('state file used as evidence', self.call('status', '--dependency-evidence',
+                                                               'db', code=2))
+        self.assertEqual((self.base/'db').read_bytes(), before)
+
+    def test_dependency_evidence_changed_during_test_not_accepted(self):
+        dep = self.base/'external evidence.txt'
+        dep.write_text('approved')
+        self.file.write_text(
+            "import unittest\nfrom pathlib import Path\nclass Case(unittest.TestCase):\n"
+            f" def test_ok(self): Path({str(dep)!r}).write_text('changed')\n")
+        args = ('--dependency-evidence', str(dep))
+        plan = self.call('plan', *args)
+        self.assertIn('Inputs changed during test', self.call('run', *args,
+                         '--expect-plan', plan['plan_token'], code=2))
+        with closing(sqlite3.connect(self.base/'db')) as db:
+            state = json.loads(db.execute('SELECT data FROM progress').fetchone()[0])
+        self.assertEqual(state['done'], [])
+        self.assertEqual(state['history'], [])
+        self.assertIn('Baseline changed', self.call('status', *args, code=2))
+
+    def test_no_dependency_evidence_default_is_empty(self):
+        plan = self.call('plan')
+        self.assertEqual(plan["dependency_evidence"], [])
+        self.assertTrue(self.call('run', '--expect-plan', plan['plan_token'])['complete'])
 
     def test_unrelated_environment_value_not_collected(self):
         name = 'PM_FAKE_UNRELATED_CREDENTIAL'
