@@ -80,7 +80,11 @@ class Flow(unittest.TestCase):
             self.assertEqual(active_status['pending_attempt'], {'task':'a','attempt':1})
             self.assertTrue(active_status['resume_blocked'])
             self.assertFalse(active_status['complete'])
-            self.assertIn('Unresolved pending attempt', self.call('resume',code=2))
+            self.assertIn('Executor active', self.call('resume',code=2))
+            plan = self.call('settle')
+            self.assertFalse(plan['write_performed'])
+            self.assertIn('Executor active', self.call('settle','--expect-settlement',
+                         plan['settlement_token'],'--processes-stopped',code=2))
             self.assertEqual(marker.read_text().splitlines(), ['ran'])
             proc.kill()
             proc.wait(timeout=10)
@@ -96,6 +100,18 @@ class Flow(unittest.TestCase):
             self.assertEqual(marker.read_text().splitlines(), ['ran'])
             self.assertEqual(db.read_bytes(), before)
             self.assertEqual(db.stat().st_mtime_ns, before_mtime)
+            # The original preview still matches, but only the now-stopped
+            # fixture is eligible for explicit settlement. No test runs here.
+            settled = self.call('settle','--expect-settlement',plan['settlement_token'],
+                                '--processes-stopped')
+            self.assertEqual(settled['history'],[{'task':'a','attempt':1,'ok':False,
+                                                'result':'interrupted_unverified'}])
+            self.assertEqual(marker.read_text().splitlines(),['ran'])
+            self.assertFalse(settled['complete'])
+            final = self.call('resume')
+            self.assertEqual(final['attempts'],{'a':2,'b':1})
+            self.assertTrue(final['complete'])
+            self.assertEqual(marker.read_text().splitlines(),['ran','ran','ran'])
         finally:
             gate.touch()
             if proc.poll() is None:
@@ -122,6 +138,122 @@ class Flow(unittest.TestCase):
         self.assertFalse(result['complete'])
         self.assertIn('Unresolved pending attempt',self.call('resume',code=2))
         self.assertEqual((self.base/'db').read_bytes(), before)
+
+    def test_settle_consumes_budget_preserves_history_and_requires_separate_resume(self):
+        self.call('run','--limit','1')
+        self.alter(lambda s: s.update(pending_attempt={'task':'b','attempt':1}))
+        db = self.base/'db'
+        before = db.read_bytes()
+        old_mtime = db.stat().st_mtime_ns
+        preview = self.call('settle')
+        self.assertEqual(preview['action'],'settlement_preview')
+        self.assertEqual(preview['remaining_attempts_after'],1)
+        self.assertFalse(preview['write_performed'])
+        self.assertFalse(preview['execution_performed'])
+        token = preview['settlement_token']
+        self.assertIn('--processes-stopped', self.call('settle','--expect-settlement',token,code=2))
+        self.assertIn('Settlement changed', self.call('settle','--expect-settlement','0'*64,
+                                                     '--processes-stopped',code=2))
+        self.assertEqual(db.read_bytes(),before)
+        self.assertEqual(db.stat().st_mtime_ns,old_mtime)
+        result = self.call('settle','--expect-settlement',token,'--processes-stopped')
+        self.assertEqual(result['action'],'settled_interrupted')
+        self.assertTrue(result['write_performed'])
+        self.assertFalse(result['execution_performed'])
+        self.assertEqual(result['done'],['a'])
+        self.assertEqual(result['attempts'],{'a':1,'b':1})
+        self.assertEqual(result['history'][-1],{'task':'b','attempt':1,'ok':False,
+                                             'result':'interrupted_unverified'})
+        self.assertIsNone(result['pending_attempt'])
+        self.assertFalse(result['resume_blocked'])
+        self.assertFalse(result['complete'])
+        after = db.read_bytes()
+        self.assertIn('No unresolved pending attempt', self.call('settle','--expect-settlement',
+                           token,'--processes-stopped',code=2))
+        self.assertEqual(db.read_bytes(),after)
+        final = self.call('resume')
+        self.assertTrue(final['complete'])
+        self.assertEqual(final['attempts'],{'a':1,'b':2})
+        self.assertEqual(final['history'][1]['result'],'interrupted_unverified')
+        self.assertEqual(final['history'][2]['attempt'],2)
+
+    def test_settlement_exhausts_budget_without_accepting(self):
+        # Limit of one is represented by a pending first attempt in a
+        # real run's checkpoint; reuse existing queue attempt budget=2
+        # and settle the pending second attempt after a recorded failure.
+        self.tasks[0]['minimum']=2
+        self.call('run','--limit','1')
+        self.alter(lambda s: s.update(pending_attempt={'task':'a','attempt':2}))
+        preview = self.call('settle')
+        self.assertEqual(preview['remaining_attempts_after'],0)
+        result = self.call('settle','--expect-settlement',preview['settlement_token'],'--processes-stopped')
+        self.assertTrue(result['attempt_budget_exhausted'])
+        self.assertTrue(result['resume_blocked'])
+        self.assertFalse(result['complete'])
+        self.assertEqual(result['done'],[])
+        before=(self.base/'db').read_bytes()
+        self.assertIn('Attempt limit',self.call('resume',code=2))
+        self.assertEqual((self.base/'db').read_bytes(),before)
+
+    def test_settlement_token_binds_checkpoint_and_path(self):
+        self.call('run','--limit','1')
+        self.alter(lambda s: s.update(pending_attempt={'task':'b','attempt':1}))
+        token=self.call('settle')['settlement_token']
+        source=self.base/'db'
+        copy=self.base/'another.db'
+        copy.write_bytes(source.read_bytes())
+        self.assertIn('Settlement changed', self.call('settle','--state','another.db',
+                                    '--expect-settlement',token,'--processes-stopped',code=2))
+        self.assertFalse((self.base/'another.db.executor.lock').exists())
+        before=source.read_bytes()
+        self.tasks[1]['timeout']=11
+        self.assertIn('Baseline changed',self.call('settle','--expect-settlement',token,
+                                                   '--processes-stopped',code=2))
+        self.assertEqual(source.read_bytes(),before)
+
+    def test_settlement_rejects_changed_logical_checkpoint_under_same_baseline(self):
+        self.call('run','--limit','1')
+        self.alter(lambda s: s.update(pending_attempt={'task':'b','attempt':1}))
+        token=self.call('settle')['settlement_token']
+        def changed(s):
+            s['attempts']['b']=1
+            s['history'].append({'task':'b','attempt':1,'ok':False,'result':'timeout'})
+            s['pending_attempt']={'task':'b','attempt':2}
+        self.alter(changed)
+        before=(self.base/'db').read_bytes()
+        self.assertIn('Settlement changed',self.call('settle','--expect-settlement',token,
+                                                      '--processes-stopped',code=2))
+        self.assertEqual((self.base/'db').read_bytes(),before)
+        self.assertEqual(self.call('status')['pending_attempt'],{'task':'b','attempt':2})
+
+    def test_settlement_preview_no_write_and_bad_flags(self):
+        self.call('run','--limit','1')
+        self.assertIn('No unresolved pending attempt',self.call('settle',code=2))
+        self.assertIn('--limit',self.call('settle','--limit','1',code=2))
+        self.assertIn('--expect-settlement',self.call('resume','--expect-settlement','0'*64,
+                                                      '--processes-stopped',code=2))
+        self.assertIn('--processes-stopped',self.call('settle','--processes-stopped',code=2))
+
+    def test_missing_or_invalid_executor_lock_fails_closed(self):
+        self.call('run','--limit','1')
+        db=self.base/'db'
+        lock=self.base/'db.executor.lock'
+        before=db.read_bytes()
+        self.assertTrue(lock.is_file())
+        lock.unlink()
+        self.assertIn('No such file', self.call('resume',code=2))
+        self.assertEqual(db.read_bytes(),before)
+        self.assertFalse(lock.exists())
+        self.assertEqual(self.call('status')['done'],['a'])
+        lock.write_bytes(b'unrelated')
+        self.assertIn('Invalid executor lock',self.call('resume',code=2))
+        self.assertEqual(lock.read_bytes(),b'unrelated')
+        self.assertEqual(db.read_bytes(),before)
+
+    def test_plan_does_not_create_executor_lock(self):
+        self.call('plan')
+        self.assertFalse((self.base/'db').exists())
+        self.assertFalse((self.base/'db.executor.lock').exists())
 
     def test_pending_after_completion_is_inconsistent(self):
         self.call('run')

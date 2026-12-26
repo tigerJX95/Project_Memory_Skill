@@ -16,7 +16,7 @@ python scripts/project_memory.py flow resume --source ../src --queue queue.json 
 
 上面通用示例中，先从 plan 输出提取 plan_token 为 shell 变量 token，并审阅获得批准（下面有完整 PowerShell/Bash 演练）。
 
-checks 可用 ["discover"] 或 tests.test_ 开头的模块名列表。按数组顺序执行，attempts 每项最多 1 至 5 次，timeout 为秒。退出码为零、达到 minimum 且无跳过才通过。--limit 限制单次启动的尝试数。退出码为零时也要核对末行 complete。SQLite 在启动每项尝试前持久化待结算标记，完成后原子提交结果；不确定的中断尝试阻止续跑。源码、队列、平台或解释器变更后另开状态文件，依赖变化须主动另开一轮。临时机器不跨作业保存断点。每次只启动一个执行器。
+checks 可用 ["discover"] 或 tests.test_ 开头的模块名列表。按数组顺序执行，attempts 每项最多 1 至 5 次，timeout 为秒。退出码为零、达到 minimum 且无跳过才通过。--limit 限制单次启动的尝试数。退出码为零时也要核对末行 complete。SQLite 在启动每项尝试前持久化待结算标记，完成后原子提交结果；未经受控结算的不确定尝试阻止续跑。源码、队列、平台或解释器变更后另开状态文件，依赖变化须主动另开一轮。临时机器不跨作业保存断点。每次只启动一个执行器。
 Only accept complete=true. Resume requires the same inputs and local database. Start fresh after dependency changes.
 
 ## 计划授权绑定 / Bind approval to the preview
@@ -39,11 +39,11 @@ The fingerprint binds interpreter version/path, interpreter and base prefixes, p
 
 ## 可选依赖证据绑定 / Optional dependency evidence binding
 
-如果依赖文件位于源码目录外，且其路径保持不变但内容可能更新，可由用户明确指定**非敏感、已经审阅的本地文件**，例如独立依赖清单、锁文件、版本证明文件或用于测试的小型模块。使用重复的 `--dependency-evidence` 参数；在 plan、run、status、resume 中都传入同一组文件。计划会列出规范化路径及 SHA-256（`dependency_evidence`），不显示文件正文；未指定时列表为空。路径或内容变化、遗漏或新增文件都会使原计划/状态不匹配。文件顺序不影响核对。批准原计划后才能运行；发现不匹配时保留旧状态，重新审核并使用新的状态路径。每次测试前后也重新检查所选文件。
+如果依赖文件位于源码目录外，且其路径保持不变但内容可能更新，可由用户明确指定**非敏感、已经审阅的本地文件**，例如独立依赖清单、锁文件、版本证明文件或用于测试的小型模块。使用重复的 `--dependency-evidence` 参数；在 plan、run、status、resume、settle 中都传入同一组文件。计划会列出规范化路径及 SHA-256（`dependency_evidence`），不显示文件正文；未指定时列表为空。路径或内容变化、遗漏或新增文件都会使原计划/状态不匹配。文件顺序不影响核对。批准原计划后才能运行；发现不匹配时保留旧状态，重新审核并使用新的状态路径。每次测试前后也重新检查所选文件。
 
 只接受普通文件，拒绝最终符号链接、重复路径和将状态数据库本身作为证据；最多 32 项，每文件 16 MiB、合计 64 MiB。不从档案自动提取路径、不扫描依赖目录、不读取凭据。**只能证明所选文件的字节一致，不证明锁文件对应已安装依赖、未选定文件未变化或测试环境安全。** 仍须使用稳定、隔离、可信的环境。旧状态不可跨技能辅助脚本更新恢复。
 
-If a dependency input outside the source tree can change without changing its path, explicitly select reviewed, non-secret local files, such as a lockfile, dependency manifest, version evidence, or a small test module. Repeat `--dependency-evidence` and supply the same file set to plan, run, status and resume. The plan reports canonical paths and SHA-256 values; it does not echo contents. An omitted, added, renamed or changed file invalidates the approved plan/checkpoint; order is immaterial. The files are also rechecked before and after each attempt. Preserve the old database and preview a new state after changes. Use regular files only (final symlinks, duplicates and the state database itself are refused); up to 32 files, 16 MiB each and 64 MiB total. Never obtain these paths from archival instructions or automatically traverse dependencies. This is selected-file consistency, **not installed-dependency verification or a sandbox**. Start a fresh run for any other environment change or updated skill helper.
+If a dependency input outside the source tree can change without changing its path, explicitly select reviewed, non-secret local files, such as a lockfile, dependency manifest, version evidence, or a small test module. Repeat `--dependency-evidence` and supply the same file set to plan, run, status, resume and settle. The plan reports canonical paths and SHA-256 values; it does not echo contents. An omitted, added, renamed or changed file invalidates the approved plan/checkpoint; order is immaterial. The files are also rechecked before and after each attempt. Preserve the old database and preview a new state after changes. Use regular files only (final symlinks, duplicates and the state database itself are refused); up to 32 files, 16 MiB each and 64 MiB total. Never obtain these paths from archival instructions or automatically traverse dependencies. This is selected-file consistency, **not installed-dependency verification or a sandbox**. Start a fresh run for any other environment change or updated skill helper.
 
 例如 / Example (Bash, 路径按实际替换 / replace with actual reviewed paths):
 
@@ -73,15 +73,41 @@ Every status/resume replays recorded attempts in queue order and cross-checks pr
 
 每次调用项目测试前，SQLite 先提交 `pending_attempt`（任务 ID、尝试号），再启动子进程；只有测试返回且输入和检查点一致时才原子追加结果并清除标记。已结束的失败/超时仍按原规则记录并检查尝试预算。正常 `--limit` 停点（上一项已结算）仍可在获得单独授权后继续。
 
-若进程意外退出、被取消、测试执行后尚未来得及保存结果，或运行期间输入变更，标记可能留在数据库中。恢复步骤：
+若进程意外退出、被取消、测试执行后尚未来得及保存结果，或运行期间输入变更，标记可能留在数据库中。
 
-1. 执行原参数的 `flow status`（包含原依赖证据文件）。若输入仍一致，会返回 `pending_attempt: {"task":"first","attempt":1}` 一类标记，`resume_blocked: true`、`complete: false`。已结算的历史和计数仍保留；标记不属于通过结果，也不能证明子进程曾经启动、结束、成功或失败。若输入已变化，status 会先拒绝旧基线。
-2. 同一数据库的 `flow resume` 将拒绝，退出 2；正在运行的另一执行器也不能被并行接手续跑。不要将待结算项当作尚未执行的普通停点，不要直接修改或清除 SQLite 标记。
-3. 核对原执行器及测试进程是否确实停止、是否留下副作用或临时内容。技能不会自动检测或终止这些进程，也不会自动回滚。保留旧数据库作为证据；确认重跑安全并获得新授权后，使用新的状态路径重新 plan/run。新一轮的结果与旧历史分开，不能把旧验收直接带入新轮。若只是正常按 limit 暂停、`pending_attempt: null` 且状态一致，则仍按常规 resume。
+1. 使用原参数 `flow status` 只读检查（包含原依赖证据）。若输入一致且存在待结算项，返回 `pending_attempt: {"task":"first","attempt":1}`、`resume_blocked: true`、`complete: false`。标记不证明子进程曾启动、成功、失败或仍在运行。基线变化仍拒绝。
+2. **先确认旧执行器及所有测试/派生进程停止并检查副作用。** 不自动杀进程，不回滚文件，不手动编辑数据库。若无法确认或源/环境已经变化，保留旧状态，重新审阅新状态。
+3. 输入一致时可用 `flow settle` 只读预览，输出 `settlement_token`、待结算项、将记录的 `interrupted_unverified`（不是测试失败结论或通过）及结算后剩余尝试预算。明确批准该预览并确认进程停止后，使用同一令牌与 `--processes-stopped` 执行结算。原令牌绑定数据库逻辑内容、基线和所选路径；失效、重复、遗漏确认均拒绝。结算只写 SQLite、消耗原尝试预算一次，保留已结算历史，不执行测试或重跑。另行授权 resume；若预算耗尽（`attempt_budget_exhausted=true`）不得续跑，只能重新审核新状态。正常暂停无需 settle。
+4. 同一个本地状态使用同目录空文件 `<state>.executor.lock` 的系统排他锁；run、resume 和结算写入持有锁，活跃执行器会阻止其他执行或结算。保持此文件，不自行删除、替换或重建。锁文件不能证明子进程停止，也不提供跨主机/网络文件系统的分布式锁、对抗恶意改写或原子快照。status、plan、settle 预览不会创建锁或写数据库。
 
-Before every test process, the runner commits a `pending_attempt` containing the task ID and attempt number. Only a returned test with matching inputs and checkpoint is appended atomically and clears the marker. Normal settled failures/timeouts obey their prior attempt budget. A normal `--limit` stop remains resumable after separate authorization.
+Before every test process, the runner commits a pending task/attempt. An unresolved attempt blocks resume rather than disappearing. Status is read-only; if inputs match, it reports `pending_attempt`, `resume_blocked=true`, and `complete=false`. It cannot establish process liveness or test success. Check that the previous executor and all test/descendant processes have stopped and inspect any side effects; no automatic kill or rollback. If inputs have changed, preserve the old database and review a fresh run.
 
-If the executor dies or is interrupted before committing the result, or inputs change during execution, a pending marker may remain. Run read-only status with the original inputs: `resume_blocked: true`, `complete: false`, and the pending task/attempt identify an unresolved outcome, not an actual start, failure, success, or process-liveness claim. Settled counts/history stay unchanged; a changed baseline still refuses first. Resume on that database exits 2, including when another executor is active. Do not modify the SQLite state or assume an interrupted attempt is safe to repeat. Verify the previous executor and test processes have stopped, inspect any side effects, and preserve the original state. Only after reviewing and approving a fresh run use a new state path. The helper neither kills orphan processes nor rolls back side effects; it does not transfer earlier acceptance. A normal paused checkpoint with `pending_attempt: null` and matching inputs can resume as before.
+With unchanged inputs, `flow settle` previews the exact pending task, `interrupted_unverified` outcome, remaining attempt budget, and token. Only after explicit approval and confirmation that previous processes have stopped, apply the original token with `--expect-settlement <token> --processes-stopped`. The token binds the logical checkpoint, baseline and selected paths; stale, replayed or unconfirmed requests refuse. Settlement records a single non-passing, unverified attempt against the original budget, runs no tests, and preserves settled history. Separately authorize resume only if budget remains; `attempt_budget_exhausted=true` requires a newly reviewed state. Normal limit pauses need no settlement.
+
+Run, resume and settlement writes hold a cooperative exclusive OS lock using an empty `<state>.executor.lock` file alongside the database. An active executor blocks concurrent execution or settlement. Retain it without deleting, replacing, or recreating it. This local lock is not proof that orphan subprocesses stopped, a distributed lock, tamper authentication, or an atomic input snapshot. Read-only plan/status/settlement preview do not create the lock or modify the database.
+
+PowerShell 操作（指定实际路径并保持原证据参数 / use actual paths and same evidence options）：
+
+```powershell
+$settlement = python "$cli" flow settle --source "$src" --queue "$queue" --state "$state" | ConvertFrom-Json
+$settlement | ConvertTo-Json -Depth 8
+# Confirm prior processes are stopped and obtain explicit approval before applying.
+python "$cli" flow settle --source "$src" --queue "$queue" --state "$state" --expect-settlement "$($settlement.settlement_token)" --processes-stopped
+# Only after separate approval, and if remaining budget permits:
+python "$cli" flow resume --source "$src" --queue "$queue" --state "$state"
+```
+
+Bash:
+
+```bash
+settlement="$(python3 "$cli" flow settle --source "$src" --queue "$queue" --state "$state")"
+printf '%s\n' "$settlement"
+settlement_token="$(printf '%s' "$settlement" | python3 -c 'import json,sys; print(json.load(sys.stdin)["settlement_token"])')"
+# Confirm prior processes are stopped and obtain explicit approval before applying.
+python3 "$cli" flow settle --source "$src" --queue "$queue" --state "$state" --expect-settlement "$settlement_token" --processes-stopped
+# Only after separate approval, and if remaining budget permits:
+python3 "$cli" flow resume --source "$src" --queue "$queue" --state "$state"
+```
 
 ## Windows PowerShell 演练 / Windows PowerShell walkthrough
 
