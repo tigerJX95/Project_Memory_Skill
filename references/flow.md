@@ -16,7 +16,7 @@ python scripts/project_memory.py flow resume --source ../src --queue queue.json 
 
 上面通用示例中，先从 plan 输出提取 plan_token 为 shell 变量 token，并审阅获得批准（下面有完整 PowerShell/Bash 演练）。
 
-checks 可用 ["discover"] 或 tests.test_ 开头的模块名列表。按数组顺序执行，attempts 每项最多 1 至 5 次，timeout 为秒。退出码为零、达到 minimum 且无跳过才通过。--limit 限制单次启动的尝试数。退出码为零时也要核对末行 complete。SQLite 按项原子提交，中断的尝试可能重跑。源码、队列、平台或解释器变更后另开状态文件，依赖变化须主动另开一轮。临时机器不跨作业保存断点。每次只启动一个执行器。
+checks 可用 ["discover"] 或 tests.test_ 开头的模块名列表。按数组顺序执行，attempts 每项最多 1 至 5 次，timeout 为秒。退出码为零、达到 minimum 且无跳过才通过。--limit 限制单次启动的尝试数。退出码为零时也要核对末行 complete。SQLite 在启动每项尝试前持久化待结算标记，完成后原子提交结果；不确定的中断尝试阻止续跑。源码、队列、平台或解释器变更后另开状态文件，依赖变化须主动另开一轮。临时机器不跨作业保存断点。每次只启动一个执行器。
 Only accept complete=true. Resume requires the same inputs and local database. Start fresh after dependency changes.
 
 ## 计划授权绑定 / Bind approval to the preview
@@ -69,6 +69,20 @@ For PowerShell, set `$evidence` to the reviewed file and add `--dependency-evide
 
 Every status/resume replays recorded attempts in queue order and cross-checks project identity, attempt numbers, recorded exit code/test count, minimum and redundant totals. Inconsistent state fails closed; it is neither repaired nor treated as complete. Status opens the database read-only. This is **not cryptographic authentication** of the test results. A consistently forged history is not proof of execution. Keep only trusted locally generated state, never run a queue or database from a memory archive, and use a new state path after changes to the helper, checkout, queue, platform, interpreter or dependencies.
 
+## 执行中断与待结算尝试 / Interrupted or unresolved attempts
+
+每次调用项目测试前，SQLite 先提交 `pending_attempt`（任务 ID、尝试号），再启动子进程；只有测试返回且输入和检查点一致时才原子追加结果并清除标记。已结束的失败/超时仍按原规则记录并检查尝试预算。正常 `--limit` 停点（上一项已结算）仍可在获得单独授权后继续。
+
+若进程意外退出、被取消、测试执行后尚未来得及保存结果，或运行期间输入变更，标记可能留在数据库中。恢复步骤：
+
+1. 执行原参数的 `flow status`（包含原依赖证据文件）。若输入仍一致，会返回 `pending_attempt: {"task":"first","attempt":1}` 一类标记，`resume_blocked: true`、`complete: false`。已结算的历史和计数仍保留；标记不属于通过结果，也不能证明子进程曾经启动、结束、成功或失败。若输入已变化，status 会先拒绝旧基线。
+2. 同一数据库的 `flow resume` 将拒绝，退出 2；正在运行的另一执行器也不能被并行接手续跑。不要将待结算项当作尚未执行的普通停点，不要直接修改或清除 SQLite 标记。
+3. 核对原执行器及测试进程是否确实停止、是否留下副作用或临时内容。技能不会自动检测或终止这些进程，也不会自动回滚。保留旧数据库作为证据；确认重跑安全并获得新授权后，使用新的状态路径重新 plan/run。新一轮的结果与旧历史分开，不能把旧验收直接带入新轮。若只是正常按 limit 暂停、`pending_attempt: null` 且状态一致，则仍按常规 resume。
+
+Before every test process, the runner commits a `pending_attempt` containing the task ID and attempt number. Only a returned test with matching inputs and checkpoint is appended atomically and clears the marker. Normal settled failures/timeouts obey their prior attempt budget. A normal `--limit` stop remains resumable after separate authorization.
+
+If the executor dies or is interrupted before committing the result, or inputs change during execution, a pending marker may remain. Run read-only status with the original inputs: `resume_blocked: true`, `complete: false`, and the pending task/attempt identify an unresolved outcome, not an actual start, failure, success, or process-liveness claim. Settled counts/history stay unchanged; a changed baseline still refuses first. Resume on that database exits 2, including when another executor is active. Do not modify the SQLite state or assume an interrupted attempt is safe to repeat. Verify the previous executor and test processes have stopped, inspect any side effects, and preserve the original state. Only after reviewing and approving a fresh run use a new state path. The helper neither kills orphan processes nor rolls back side effects; it does not transfer earlier acceptance. A normal paused checkpoint with `pending_attempt: null` and matching inputs can resume as before.
+
 ## Windows PowerShell 演练 / Windows PowerShell walkthrough
 
 在已解压、能够看到 `SKILL.md` 的技能目录打开 PowerShell。下面只创建临时虚构源码和队列，两个任务都运行一个无副作用的 unittest；路径含空格也可用。请逐行执行。
@@ -111,5 +125,5 @@ python3 "$cli" flow status --source "$src" --queue "$queue" --state "$state"
 python3 "$cli" flow resume --source "$src" --queue "$queue" --state "$state"
 ```
 
-预期：plan 只预览、max_attempts_this_run=1 且不创建数据库；run 末行 plan_verified=true，run 与 status 末行均为 `done=["first"]`、`complete=false`；resume 只执行第二项，最终 `done=["first","second"]`、`complete=true`。使用真实项目时，自行指定源码、已审核队列及源码之外的状态路径，再明确授权执行；不要照搬演练的最低通过数量。
-Expected: plan returns max_attempts_this_run=1 and produces no database; run returns plan_verified=true; run/status finish with just first done and complete=false; resume runs only second and finishes complete=true. Use the actual trusted source and reviewed acceptance thresholds for real projects.
+预期：plan 只预览、max_attempts_this_run=1 且不创建数据库；run 末行 plan_verified=true，run 与 status 末行均为 `done=["first"]`、`complete=false`、`pending_attempt=null`、`resume_blocked=false`；resume 只执行第二项，最终 `done=["first","second"]`、`complete=true`。使用真实项目时，自行指定源码、已审核队列及源码之外的状态路径，再明确授权执行；不要照搬演练的最低通过数量。
+Expected: plan returns max_attempts_this_run=1 and produces no database; run returns plan_verified=true; run/status finish with just first done, complete=false, pending_attempt=null and resume_blocked=false; resume runs only second and finishes complete=true. Use the actual trusted source and reviewed acceptance thresholds for real projects.
