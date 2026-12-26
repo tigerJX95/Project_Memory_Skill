@@ -1,4 +1,5 @@
 """Ordered, local, opt-in test runs. Only trusted checkouts may be executed."""
+from contextlib import closing, contextmanager, nullcontext
 import hashlib
 import json
 import os
@@ -37,12 +38,15 @@ def environment_selector_bytes():
 
 def register(commands):
     p = commands.add_parser("flow", help="Plan, run or resume a local test queue")
-    p.add_argument("mode", choices=["plan", "run", "resume", "status"])
+    p.add_argument("mode", choices=["plan", "run", "resume", "status", "settle"])
     p.add_argument("--source", required=True, type=Path)
     p.add_argument("--queue", required=True, type=Path)
     p.add_argument("--state", required=True, type=Path)
     p.add_argument("--limit", type=int, help="Maximum attempts this invocation; explicit plan limit must match run")
     p.add_argument("--expect-plan", help="Token returned by the approved flow plan (run only)")
+    p.add_argument("--expect-settlement", help="Token from reviewed flow settle preview")
+    p.add_argument("--processes-stopped", action="store_true",
+                   help="Explicit confirmation that previous executor/test processes stopped (settle apply only)")
     p.add_argument("--dependency-evidence", action="append", type=Path, default=[],
                    help="Explicit non-secret regular file to bind (repeatable; use same files for all modes)")
     p.set_defaults(handler=dispatch, lang="en")
@@ -158,7 +162,7 @@ def validate_checkpoint(s, q, key):
                 or n > q["attempts"] or type(item["ok"]) is not bool):
             raise ValueError("Invalid checkpoint attempt sequence")
         result = item["result"]
-        if result == "timeout":
+        if result in ("timeout", "interrupted_unverified"):
             ok = False
         elif (isinstance(result, dict) and set(result) == {"exit", "passed"}
               and type(result["exit"]) is int
@@ -233,15 +237,114 @@ def plan_token(key, root, queue_path, state, limit=None):
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
+@contextmanager
+def executor_lock(state, create=False):
+    """Local cooperative exclusive lock; parent death releases the OS lock.
+    It does NOT establish that orphan test subprocesses have stopped.
+    """
+    path = state.with_name(state.name + ".executor.lock")
+    if path.is_symlink():
+        raise ValueError("Unsafe executor lock link")
+    flags = os.O_RDWR | getattr(os, "O_NOFOLLOW", 0)
+    if create:
+        flags |= os.O_CREAT
+    fd = os.open(path, flags, 0o600)
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_size != 0 or info.st_nlink != 1:
+            raise ValueError("Invalid executor lock file")
+        try:
+            if os.name == "nt":
+                import msvcrt
+                msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as exc:
+            raise ValueError("Executor active or lock unavailable; do not settle or resume") from exc
+        yield
+    finally:
+        os.close(fd)
+
+
+def result_with_status(s, q, key, evidence):
+    complete = validate_checkpoint(s, q, key)
+    exhausted = not complete and s["pending_attempt"] is None and (
+        s["attempts"].get(q["tasks"][len(s["done"])]["id"], 0) >= q["attempts"])
+    return dict(s, complete=complete, dependency_evidence=evidence,
+                resume_blocked=s["pending_attempt"] is not None or exhausted,
+                attempt_budget_exhausted=exhausted)
+
+
+def settlement_preview(s, q, key, root, queue_path, state):
+    validate_checkpoint(s, q, key)
+    pending = s["pending_attempt"]
+    if pending is None:
+        raise ValueError("No unresolved pending attempt")
+    payload = json.dumps(["project-memory/flow-settlement-v1", key, str(root),
+                          str(queue_path), str(state), s], sort_keys=True,
+                         ensure_ascii=True, separators=(",", ":")).encode("ascii")
+    return dict(action="settlement_preview", project=s["project"], baseline=key,
+                state=str(state), pending_attempt=pending,
+                proposed_result="interrupted_unverified", proposed_ok=False,
+                remaining_attempts_after=q["attempts"] - pending["attempt"],
+                settlement_token=hashlib.sha256(payload).hexdigest(),
+                write_performed=False, execution_performed=False,
+                requires_processes_stopped=True)
+
+
+def settle(a, root, queue_path, state, raw, q, key, evidence):
+    with closing(sqlite3.connect(state.as_uri() + "?mode=ro", uri=True, timeout=0)) as db:
+        db.execute("BEGIN")
+        original = read_checkpoint(db)
+        preview = settlement_preview(original, q, key, root, queue_path, state)
+    if a.expect_settlement is None:
+        print(json.dumps(preview))
+        return
+    if preview["settlement_token"] != a.expect_settlement:
+        raise ValueError("Settlement changed. Preview again and obtain new approval.")
+    with executor_lock(state):
+        with closing(sqlite3.connect(state, timeout=0)) as db:
+            db.execute("BEGIN IMMEDIATE")
+            s = read_checkpoint(db)
+            current = settlement_preview(s, q, key, root, queue_path, state)
+            if (current["settlement_token"] != a.expect_settlement
+                    or fingerprint(root, raw, dependency_evidence(a.dependency_evidence, state)) != key
+                    or queue_path.read_bytes() != raw):
+                raise ValueError("Settlement changed. Preview again and obtain new approval.")
+            p = s["pending_attempt"]
+            s["attempts"][p["task"]] = p["attempt"]
+            s["history"].append(dict(**p, ok=False, result="interrupted_unverified"))
+            s["pending_attempt"] = None
+            result = result_with_status(s, q, key, evidence)
+            db.execute("UPDATE progress SET data=?", (json.dumps(s),))
+            db.commit()
+            if read_checkpoint(db) != s:
+                raise ValueError("Settlement readback mismatch")
+            print(json.dumps(dict(result, action="settled_interrupted",
+                                  write_performed=True, execution_performed=False)))
+
+
 def execute(a):
     root, queue_path, state = a.source.resolve(), a.queue.resolve(), a.state.resolve()
     if a.expect_plan is not None and (a.mode != "run" or not re.fullmatch(r"[0-9a-f]{64}", a.expect_plan)):
         raise ValueError("--expect-plan requires run and a valid plan token")
+    if (a.expect_settlement is not None and
+            (a.mode != "settle" or not a.processes_stopped
+             or not re.fullmatch(r"[0-9a-f]{64}", a.expect_settlement))):
+        raise ValueError("--expect-settlement requires settle, original token and --processes-stopped")
+    if a.processes_stopped and a.expect_settlement is None:
+        raise ValueError("--processes-stopped requires the approved settlement token")
+    if a.mode == "settle" and a.limit is not None:
+        raise ValueError("--limit is not valid for settle")
     if not root.is_dir() or root in state.parents or a.limit is not None and a.limit < 1:
         raise ValueError("Invalid source, state location or limit")
     raw = queue_path.read_bytes()
     q = validate(raw)
     evidence = dependency_evidence(a.dependency_evidence, state)
+    lock_path = state.with_name(state.name + ".executor.lock")
+    if lock_path.resolve() == queue_path or any(Path(e["path"]) == lock_path.resolve() for e in evidence):
+        raise ValueError("Executor lock overlaps selected input")
     key = fingerprint(root, raw, evidence)
     token = plan_token(key, root, queue_path, state, a.limit)
     if a.mode == "plan":
@@ -257,9 +360,23 @@ def execute(a):
             # limited run is a subset. A preview with an explicit limit must
             # match that same limit, not a broader invocation.
             raise ValueError("Plan changed. Preview again and obtain new approval.")
-        state.touch(exist_ok=False)
+        if state.exists():
+            raise ValueError("Checkpoint already exists; choose a new state path")
     elif not state.is_file():
         raise ValueError("Missing checkpoint")
+    if a.mode in ("run", "resume", "settle") and state.exists() and state.stat().st_nlink != 1:
+        raise ValueError("Unsafe checkpoint hard link")
+    if a.mode == "settle":
+        settle(a, root, queue_path, state, raw, q, key, evidence)
+        return
+    lock = nullcontext() if a.mode == "status" else executor_lock(state, create=a.mode == "run")
+    with lock:
+        if a.mode == "run":
+            state.touch(exist_ok=False)
+        execute_database(a, root, queue_path, state, raw, q, key, evidence)
+
+
+def execute_database(a, root, queue_path, state, raw, q, key, evidence):
     db = sqlite3.connect(state.as_uri() + "?mode=ro", uri=True, timeout=0) if a.mode == "status" else sqlite3.connect(state, timeout=0)
     try:
         if a.mode == "run":
@@ -274,15 +391,14 @@ def execute(a):
             s = read_checkpoint(db)
             complete = validate_checkpoint(s, q, key)
             if a.mode == "status" or complete or count == a.limit:
-                result = dict(s, complete=complete, dependency_evidence=evidence,
-                              resume_blocked=s["pending_attempt"] is not None)
+                result = result_with_status(s, q, key, evidence)
                 if a.mode == "run":
                     result["plan_verified"] = a.expect_plan is not None
                 print(json.dumps(result))
                 return
             if s["pending_attempt"] is not None:
                 raise ValueError("Unresolved pending attempt. Inspect status; verify the previous executor "
-                                 "and test processes are stopped, then review a new run/state path.")
+                                 "and test processes are stopped, then preview settlement or review a new run/state path.")
             t = q["tasks"][len(s["done"])]
             name = t["id"]
             n = s["attempts"].get(name, 0) + 1
