@@ -306,10 +306,18 @@ class Flow(unittest.TestCase):
         source=self.base/'db'
         copy=self.base/'another.db'
         copy.write_bytes(source.read_bytes())
-        self.assertIn('Settlement changed', self.call('settle','--state','another.db',
+        before=source.read_bytes()
+        copy_mtime=copy.stat().st_mtime_ns
+        # The relocated pending checkpoint must now fail on baseline identity
+        # before token validation or any lock creation, including preview.
+        for mode in ('status','settle'):
+            self.assertIn('Baseline changed', self.call(mode,'--state','another.db',code=2))
+        self.assertIn('Baseline changed', self.call('settle','--state','another.db',
                                     '--expect-settlement',token,'--processes-stopped',code=2))
         self.assertFalse((self.base/'another.db.executor.lock').exists())
-        before=source.read_bytes()
+        self.assertEqual(copy.read_bytes(),before)
+        self.assertEqual(copy.stat().st_mtime_ns,copy_mtime)
+        self.assertEqual(source.read_bytes(),before)
         self.tasks[1]['timeout']=11
         self.assertIn('Baseline changed',self.call('settle','--expect-settlement',token,
                                                    '--processes-stopped',code=2))
