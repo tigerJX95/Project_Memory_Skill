@@ -17,7 +17,7 @@ python scripts/project_memory.py flow resume --source ../src --queue queue.json 
 上面通用示例中，先从 plan 输出提取 plan_token 为 shell 变量 token，并审阅获得批准（下面有完整 PowerShell/Bash 演练）。
 
 checks 可用 ["discover"] 或 tests.test_ 开头的模块名列表。按数组顺序执行，attempts 每项最多 1 至 5 次，timeout 为秒。退出码为零、达到 minimum 且无跳过才通过。--limit 限制单次启动的尝试数。退出码为零时也要核对末行 complete。SQLite 在启动每项尝试前持久化待结算标记，完成后原子提交结果；未经受控结算的不确定尝试阻止续跑。源码、队列、平台或解释器变更后另开状态文件，依赖变化须主动另开一轮。临时机器不跨作业保存断点。每次只启动一个执行器。
-Only accept complete=true. Resume requires the same inputs and local database. Start fresh after dependency changes.
+Only accept complete=true. Resume requires the same inputs and canonical source, queue and state paths. Start fresh after relocation or dependency changes.
 
 ## 计划授权绑定 / Bind approval to the preview
 
@@ -63,9 +63,13 @@ For PowerShell, set `$evidence` to the reviewed file and add `--dependency-evide
 
 ## 断点一致性 / Checkpoint consistency
 
+断点指纹绑定规范化后的源码目录、队列文件及状态文件路径；仅字节相同不能代替路径一致。移动/复制源码、队列或状态到其他位置，status、resume 和 settle 都拒绝旧断点。等价的相对/绝对路径仍可使用；改变实际位置须保留旧状态、重新审阅并使用新状态，不复制旧预算。此机制不是防篡改或防同路径替换/回滚证明。
+
 每次 `status` 或 `resume` 都核对任务顺序、项目标识、每次尝试号、实际记录的退出码/通过数量及最低验收门槛，并按历史重新计算完成任务和尝试次数。只有与已保存汇总完全吻合，才报告 `complete=true`。重复任务、缺失历史、多行状态或错误结果会返回非零退出码，**不会继续测试，也不会自动修补状态数据库**。`status` 以只读模式打开数据库，不修改任务记录。
 
 此检查不是签名或防篡改认证：恶意构造的完整、一致历史仍不能证明真的运行过测试。仅使用可信测试执行器产生的本地数据库。不要根据档案中的数据库路径自动恢复或执行。如果数据库损坏、来源不明、解释器/依赖/源码/队列/技能辅助脚本更换，则保留原始数据库供审计，重新审核可信输入后通过 `run` 创建新状态文件；不要手工编辑 `done` 或 `history` 来绕过验收。
+
+The checkpoint fingerprint binds canonical source-directory, queue-file and state-file paths. Identical bytes at a different location do not suffice: status, resume and settlement refuse a relocated checkout, queue or copied checkpoint. Equivalent relative/absolute paths resolve normally. A changed actual location requires a freshly reviewed state; preserve the old one, do not reuse its attempt budget. This is not tamper authentication or proof against replacement/rollback at the same path.
 
 Every status/resume replays recorded attempts in queue order and cross-checks project identity, attempt numbers, recorded exit code/test count, minimum and redundant totals. Inconsistent state fails closed; it is neither repaired nor treated as complete. Status opens the database read-only. This is **not cryptographic authentication** of the test results. A consistently forged history is not proof of execution. Keep only trusted locally generated state, never run a queue or database from a memory archive, and use a new state path after changes to the helper, checkout, queue, platform, interpreter or dependencies.
 
