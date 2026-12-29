@@ -118,6 +118,69 @@ class Flow(unittest.TestCase):
                 proc.kill()
                 proc.wait(timeout=10)
 
+    def test_timeout_keeps_pending_and_requires_settlement_before_retry(self):
+        # First task finishes normally. Second task times out on attempt 1,
+        # then can pass on the next separately authorized invocation.
+        marker = self.base / 'slow-started'
+        slow = self.file.with_name('test_slow.py')
+        slow.write_text(
+            "import time, unittest\nfrom pathlib import Path\n"
+            "class Case(unittest.TestCase):\n def test_slow(self):\n"
+            f"  p = Path({str(marker)!r})\n"
+            "  first = not p.exists()\n"
+            "  with p.open('a') as f: f.write('ran\\n')\n"
+            "  if first: time.sleep(30)\n", encoding='utf-8')
+        self.tasks[1].update(checks=['tests.test_slow'], timeout=3)
+        plan = self.call('plan')
+        self.assertIn('Test timed out; attempt remains unresolved',
+                      self.call('run','--expect-plan',plan['plan_token'],code=2))
+        db = self.base / 'db'
+        before = db.read_bytes()
+        mtime = db.stat().st_mtime_ns
+        status = self.call('status')
+        self.assertEqual(status['done'], ['a'])
+        self.assertEqual(status['attempts'], {'a':1})
+        self.assertEqual(status['pending_attempt'], {'task':'b','attempt':1})
+        self.assertTrue(status['resume_blocked'])
+        self.assertFalse(status['complete'])
+        self.assertFalse(status['attempt_budget_exhausted'])
+        self.assertEqual(len(status['history']), 1)
+        self.assertEqual(marker.read_text().splitlines(), ['ran'])
+        self.assertIn('Unresolved pending attempt', self.call('resume',code=2))
+        preview = self.call('settle')
+        self.assertEqual(preview['remaining_attempts_after'], 1)
+        self.assertFalse(preview['write_performed'])
+        self.assertFalse(preview['execution_performed'])
+        self.assertEqual(db.read_bytes(), before)
+        self.assertEqual(db.stat().st_mtime_ns, mtime)
+        self.assertEqual(marker.read_text().splitlines(), ['ran'])
+        # This isolated test spawns no descendants. subprocess.run has waited
+        # for the timed-out direct child, so settlement is safe here.
+        settled = self.call('settle','--expect-settlement',preview['settlement_token'],
+                            '--processes-stopped')
+        self.assertEqual(settled['done'], ['a'])
+        self.assertEqual(settled['history'][1],
+                         {'task':'b','attempt':1,'ok':False,'result':'interrupted_unverified'})
+        self.assertEqual(marker.read_text().splitlines(), ['ran'])
+        final = self.call('resume')
+        self.assertTrue(final['complete'])
+        self.assertEqual(final['attempts'], {'a':1,'b':2})
+        self.assertEqual(marker.read_text().splitlines(), ['ran','ran'])
+
+    def test_timeout_on_limited_run_leaves_pending_even_at_limit(self):
+        self.file.write_text(
+            "import time, unittest\nclass Case(unittest.TestCase):\n"
+            " def test_ok(self): time.sleep(30)\n")
+        self.tasks[0]['timeout'] = 2
+        plan = self.call('plan','--limit','1')
+        self.assertIn('Test timed out',
+                      self.call('run','--limit','1','--expect-plan',plan['plan_token'],code=2))
+        status = self.call('status')
+        self.assertEqual(status['pending_attempt'], {'task':'a','attempt':1})
+        self.assertEqual(status['history'], [])
+        self.assertFalse(status['complete'])
+        self.assertTrue(status['resume_blocked'])
+
     def test_pending_marker_wrong_task_or_attempt_rejected(self):
         self.call('run','--limit','1')
         for bad in ({'task':'a','attempt':2}, {'task':'b','attempt':2},
