@@ -90,8 +90,14 @@ def dependency_evidence(paths, state):
     return [{"path": str(p), "sha256": files[p]} for p in sorted(files)]
 
 
-def fingerprint(root, raw, evidence):
+def fingerprint(root, queue_path, state, raw, evidence):
     h = hashlib.sha256(raw)
+    # Resume must retain the same canonical locations, not just identical
+    # bytes. A relocated checkout may behave differently; a copied state
+    # may otherwise restart the same remaining attempt budget independently.
+    h.update(json.dumps(["project-memory/flow-checkpoint-paths-v1",
+                         str(root), str(queue_path), str(state)],
+                        ensure_ascii=True, separators=(",", ":")).encode("ascii"))
     h.update(environment_selector_bytes())
     h.update(json.dumps(["dependency-evidence-v1", evidence], ensure_ascii=True,
                         separators=(",", ":")).encode("ascii"))
@@ -317,7 +323,7 @@ def settle(a, root, queue_path, state, raw, q, key, evidence):
             s = read_checkpoint(db)
             current = settlement_preview(s, q, key, root, queue_path, state)
             if (current["settlement_token"] != a.expect_settlement
-                    or fingerprint(root, raw, dependency_evidence(a.dependency_evidence, state)) != key
+                    or fingerprint(root, queue_path, state, raw, dependency_evidence(a.dependency_evidence, state)) != key
                     or queue_path.read_bytes() != raw):
                 raise ValueError("Settlement changed. Preview again and obtain new approval.")
             p = s["pending_attempt"]
@@ -353,7 +359,7 @@ def execute(a):
     lock_path = state.with_name(state.name + ".executor.lock")
     if lock_path.resolve() == queue_path or any(Path(e["path"]) == lock_path.resolve() for e in evidence):
         raise ValueError("Executor lock overlaps selected input")
-    key = fingerprint(root, raw, evidence)
+    key = fingerprint(root, queue_path, state, raw, evidence)
     token = plan_token(key, root, queue_path, state, a.limit)
     if a.mode == "plan":
         print(json.dumps(dict(queue=q, baseline=key, plan_token=token,
@@ -412,7 +418,7 @@ def execute_database(a, root, queue_path, state, raw, q, key, evidence):
             n = s["attempts"].get(name, 0) + 1
             if n > q["attempts"]:
                 raise ValueError("Attempt limit: " + name)
-            if (fingerprint(root, raw, dependency_evidence(a.dependency_evidence, state)) != key
+            if (fingerprint(root, queue_path, state, raw, dependency_evidence(a.dependency_evidence, state)) != key
                     or queue_path.read_bytes() != raw):
                 raise ValueError("Inputs changed before test")
             # Commit intent before launching the child. An abrupt death leaves
@@ -422,7 +428,7 @@ def execute_database(a, root, queue_path, state, raw, q, key, evidence):
             db.execute("UPDATE progress SET data=?", (json.dumps(s),))
             db.commit()
             ok, detail = check(root, t)
-            if (fingerprint(root, raw, dependency_evidence(a.dependency_evidence, state)) != key
+            if (fingerprint(root, queue_path, state, raw, dependency_evidence(a.dependency_evidence, state)) != key
                     or queue_path.read_bytes() != raw):
                 raise ValueError("Inputs changed during test")
             db.execute("BEGIN IMMEDIATE")

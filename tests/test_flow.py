@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 from contextlib import closing
 import sqlite3
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -117,6 +118,50 @@ class Flow(unittest.TestCase):
             if proc.poll() is None:
                 proc.kill()
                 proc.wait(timeout=10)
+
+    def test_checkpoint_rejects_identical_bytes_at_different_paths(self):
+        marker = self.base / 'actual-source'
+        self.file.write_text(
+            "import unittest\nfrom pathlib import Path\n"
+            "class Case(unittest.TestCase):\n def test_ok(self):\n"
+            f"  with Path({str(marker)!r}).open('a') as f: "
+            "f.write(str(Path.cwd()) + '\\n')\n", encoding='utf-8')
+        # Windows temp paths may use 8.3 spelling, while Path.cwd()
+        # returns the long canonical location used by the runner.
+        source = (self.base / 'source').resolve()
+        moved = self.base / 'identical checkout'
+        def actual_sources():
+            return [Path(line).resolve() for line in marker.read_text().splitlines()]
+        shutil.copytree(source, moved)
+        plan = self.call('plan','--limit','1')
+        self.call('run','--limit','1','--expect-plan',plan['plan_token'])
+        self.assertEqual(actual_sources(), [source])
+        new_queue = self.base / 'copy queue'
+        shutil.copyfile(self.base/'q', new_queue)
+        db = self.base/'db'
+        new_db = self.base/'cloned db'
+        shutil.copyfile(db, new_db)
+        (self.base/'cloned db.executor.lock').touch()
+        checkpoint_bytes = db.read_bytes()
+        checkpoint_mtime = db.stat().st_mtime_ns
+        clone_mtime = new_db.stat().st_mtime_ns
+        for args in (('--source',str(moved)), ('--queue',str(new_queue)),
+                     ('--state',str(new_db))):
+            for mode in ('status','resume','settle'):
+                self.assertIn('Baseline changed', self.call(mode,*args,code=2))
+                self.assertEqual(db.read_bytes(), checkpoint_bytes)
+                self.assertEqual(db.stat().st_mtime_ns, checkpoint_mtime)
+                self.assertEqual(new_db.read_bytes(), checkpoint_bytes)
+                self.assertEqual(new_db.stat().st_mtime_ns, clone_mtime)
+                self.assertEqual(actual_sources(), [source])
+        # Equivalent absolute and relative spellings resolve to the reviewed
+        # paths, so a true same-checkout resume retains settled history.
+        final = self.call('resume','--source',str(source),
+                          '--queue',str(self.base/'q'),'--state',str(db))
+        self.assertTrue(final['complete'])
+        self.assertEqual(final['attempts'], {'a':1,'b':1})
+        self.assertEqual(actual_sources(), [source,source])
+        self.assertEqual(new_db.read_bytes(), checkpoint_bytes)
 
     def test_timeout_keeps_pending_and_requires_settlement_before_retry(self):
         # First task finishes normally. Second task times out on attempt 1,
@@ -265,10 +310,18 @@ class Flow(unittest.TestCase):
         source=self.base/'db'
         copy=self.base/'another.db'
         copy.write_bytes(source.read_bytes())
-        self.assertIn('Settlement changed', self.call('settle','--state','another.db',
+        before=source.read_bytes()
+        copy_mtime=copy.stat().st_mtime_ns
+        # The relocated pending checkpoint must now fail on baseline identity
+        # before token validation or any lock creation, including preview.
+        for mode in ('status','settle'):
+            self.assertIn('Baseline changed', self.call(mode,'--state','another.db',code=2))
+        self.assertIn('Baseline changed', self.call('settle','--state','another.db',
                                     '--expect-settlement',token,'--processes-stopped',code=2))
         self.assertFalse((self.base/'another.db.executor.lock').exists())
-        before=source.read_bytes()
+        self.assertEqual(copy.read_bytes(),before)
+        self.assertEqual(copy.stat().st_mtime_ns,copy_mtime)
+        self.assertEqual(source.read_bytes(),before)
         self.tasks[1]['timeout']=11
         self.assertIn('Baseline changed',self.call('settle','--expect-settlement',token,
                                                    '--processes-stopped',code=2))
