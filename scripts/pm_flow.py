@@ -10,6 +10,7 @@ import sqlite3
 import stat
 import subprocess
 import sys
+import tempfile
 
 
 # Selected runtime selectors only. Do not enumerate arbitrary environment
@@ -19,6 +20,7 @@ ENVIRONMENT_KEYS = (
     "PATH", "PYTHONPATH", "PYTHONHOME", "PYTHONUSERBASE", "PYTHONNOUSERSITE",
     "PYTHONSAFEPATH", "PYTHONHASHSEED", "PYTHONOPTIMIZE", "PYTHONWARNINGS",
     "PYTHONUTF8", "PYTHONCOERCECLOCALE", "PYTHONPLATLIBDIR", "PYTHONEXECUTABLE",
+    "PYTHONPYCACHEPREFIX", "PYTHONDONTWRITEBYTECODE",
     "VIRTUAL_ENV", "CONDA_PREFIX", "QT_QPA_PLATFORM", "QT_PLUGIN_PATH",
     "QT_QPA_PLATFORM_PLUGIN_PATH", "QML_IMPORT_PATH", "QML2_IMPORT_PATH",
     "LD_LIBRARY_PATH", "LD_PRELOAD", "DYLD_LIBRARY_PATH",
@@ -214,10 +216,16 @@ def check(root, task):
     if checks == ["discover"]:
         args += ["-s", "tests"]
     try:
-        result = subprocess.run([sys.executable, "-B", *args], cwd=root,
-                                timeout=task["timeout"], stderr=subprocess.PIPE,
-                                encoding="utf8", errors="replace",
-                                env=dict(os.environ, PYTHONIOENCODING="utf8"))
+        # -B alone does not stop Python from reading an existing .pyc.
+        # Default source-backed imports must use a fresh cache location for
+        # this direct test process, not stale repository/external caches.
+        # Keep -B so normal imports do not populate that temporary location.
+        with tempfile.TemporaryDirectory(prefix="pm-flow-cache-") as cache:
+            result = subprocess.run(
+                [sys.executable, "-B", "-X", f"pycache_prefix={cache}", *args],
+                cwd=root, timeout=task["timeout"], stderr=subprocess.PIPE,
+                encoding="utf8", errors="replace",
+                env=dict(os.environ, PYTHONIOENCODING="utf8"))
     except subprocess.TimeoutExpired as exc:
         # The direct unittest child was timed out, but descendants may still
         # be running. Do not finalize the attempt or retry: execute_database

@@ -1,6 +1,7 @@
 import hashlib
 import json
 import os
+import py_compile
 from pathlib import Path
 from contextlib import closing
 import sqlite3
@@ -118,6 +119,85 @@ class Flow(unittest.TestCase):
             if proc.poll() is None:
                 proc.kill()
                 proc.wait(timeout=10)
+
+    def stale_fixture(self, target, marker, external_prefix=None):
+        # Legitimate timestamp-based cache with same-size and same-mtime edit.
+        before = ("import unittest\nfrom pathlib import Path\n"
+                  "class Case(unittest.TestCase):\n def test_ok(self):\n"
+                  f"  Path({str(marker)!r}).write_text('old')\n"
+                  "  self.assertTrue(1)\n")
+        after = before.replace("'old'", "'new'").replace("assertTrue(1)", "assertTrue(0)")
+        self.assertEqual(len(before), len(after))
+        target.write_text(before, encoding='utf-8')
+        stamp = target.stat()
+        dst = None
+        if external_prefix is not None:
+            dst = subprocess.check_output(
+                [sys.executable,'-B','-X',f'pycache_prefix={external_prefix}',
+                 '-c','import importlib.util,sys;print(importlib.util.cache_from_source(sys.argv[1]))',
+                 str(target.resolve())], text=True).strip()
+        cache = Path(py_compile.compile(str(target), cfile=dst, doraise=True,
+                                       invalidation_mode=py_compile.PycInvalidationMode.TIMESTAMP))
+        target.write_text(after, encoding='utf-8')
+        os.utime(target, ns=(stamp.st_atime_ns,stamp.st_mtime_ns))
+        self.assertEqual(target.stat().st_size,stamp.st_size)
+        return cache
+
+    def test_stale_source_cache_does_not_report_false_pass(self):
+        marker = self.base/'stale-marker'
+        cache = self.stale_fixture(self.file,marker)
+        saved = cache.read_bytes()
+        source = self.file.read_bytes()
+        plan = self.call('plan','--limit','1')
+        result = self.call('run','--limit','1','--expect-plan',plan['plan_token'])
+        self.assertFalse(result['complete'])
+        self.assertFalse(result['history'][0]['ok'])
+        self.assertEqual(result['history'][0]['result']['exit'],1)
+        self.assertEqual(marker.read_text(),'new')
+        self.assertEqual(cache.read_bytes(),saved)
+        self.assertEqual(self.file.read_bytes(),source)
+
+    def test_stale_cache_inserted_after_pause_does_not_accept_resume(self):
+        marker = self.base/'stale-marker'
+        target=self.file.with_name('test_stale.py')
+        cache=self.stale_fixture(target,marker)
+        saved=cache.read_bytes()
+        cache.unlink()  # only the test fixture's own temporary compiled file
+        self.tasks[1]['checks']=['tests.test_stale']
+        plan=self.call('plan','--limit','1')
+        first=self.call('run','--limit','1','--expect-plan',plan['plan_token'])
+        self.assertEqual(first['done'],['a'])
+        cache.write_bytes(saved)
+        db=self.base/'db'
+        before=db.read_bytes()
+        mtime=db.stat().st_mtime_ns
+        self.assertEqual(self.call('status')['done'],['a'])
+        self.assertEqual(db.read_bytes(),before)
+        self.assertEqual(db.stat().st_mtime_ns,mtime)
+        final=self.call('resume','--limit','1')
+        self.assertEqual(final['done'],['a'])
+        self.assertFalse(final['complete'])
+        self.assertFalse(final['history'][-1]['ok'])
+        self.assertEqual(marker.read_text(),'new')
+        self.assertEqual(cache.read_bytes(),saved)
+
+    def test_inherited_external_cache_prefix_is_overridden(self):
+        marker=self.base/'stale-marker'
+        prefix=self.base/'external-cache'
+        prefix.mkdir()
+        cache=self.stale_fixture(self.file,marker,external_prefix=prefix)
+        saved=cache.read_bytes()
+        env={'PYTHONPYCACHEPREFIX':str(prefix)}
+        plan=self.call('plan','--limit','1',env_overrides=env)
+        self.assertIn('Plan changed',self.call('run','--limit','1','--expect-plan',
+                      plan['plan_token'],code=2))
+        self.assertFalse((self.base/'db').exists())
+        result=self.call('run','--limit','1','--expect-plan',plan['plan_token'],
+                         env_overrides=env)
+        self.assertFalse(result['complete'])
+        self.assertFalse(result['history'][0]['ok'])
+        self.assertEqual(marker.read_text(),'new')
+        self.assertEqual(cache.read_bytes(),saved)
 
     def test_checkpoint_rejects_identical_bytes_at_different_paths(self):
         marker = self.base / 'actual-source'

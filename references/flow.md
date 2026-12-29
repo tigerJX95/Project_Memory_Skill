@@ -37,6 +37,12 @@ Plan returns baseline and plan_token. After explicit approval of the exact shown
 
 The fingerprint binds interpreter version/path, interpreter and base prefixes, platform, and the fixed runtime-selector names exposed in `environment_keys_checked` (Python import/runtime selectors, PATH, virtual environment, Qt/plugin and dynamic-library search paths). A changed PYTHONPATH invalidates a reviewed plan and saved checkpoint even if source and queue bytes are identical; status/resume refuse, and a new review/state is required. Missing and empty values are distinct. Values are not printed or saved in the checkpoint; only selected names and the aggregate digest are exposed. No arbitrary variables are enumerated and no external dependency directories are inspected. This is not a complete environment attestation or sandbox: unbound dependency contents at an unchanged path, unlisted application environment variables/configuration, and system changes still require starting fresh. Use a trusted isolated environment without credentials.
 
+## 避免旧字节码缓存 / Avoid stale bytecode caches
+
+Python 的 `-B` 只禁止写入字节码，并不禁止读取既有缓存。如果源码改动后大小和时间戳碰巧相同，旧的 timestamp-based `.pyc` 可能仍被执行，产生失真的测试证据。每次直接 unittest 子进程使用新的空临时缓存路径（`-X pycache_prefix=...`）及 `-B`；不删除源码或依赖目录已有缓存，且覆盖本次直接进程默认缓存位置。固定环境选择项新增 `PYTHONPYCACHEPREFIX`、`PYTHONDONTWRITEBYTECODE`，这些值不输出。仅覆盖 CPython 默认源码导入，不保证显式无源码字节码/自定义导入器、测试自行启动的子进程或整个依赖环境；仍需可信稳定隔离环境，并使用显式依赖证据。
+
+Python's `-B` disables bytecode writes, not reads. A same-size, same-timestamp source edit may still hit an old timestamp-based `.pyc`. Each direct unittest subprocess uses a fresh empty temporary cache prefix via `-X pycache_prefix=...` plus `-B`. Existing caches are not deleted; the direct process's default cache location is overridden. The fixed environment fingerprint now includes `PYTHONPYCACHEPREFIX` and `PYTHONDONTWRITEBYTECODE` without printing values. This applies to CPython's normal source-backed imports; it is not proof about explicitly loaded sourceless bytecode, custom loaders, test-spawned processes or the full dependency environment. Maintain trusted isolated inputs and optional explicit dependency evidence.
+
 ## 可选依赖证据绑定 / Optional dependency evidence binding
 
 如果依赖文件位于源码目录外，且其路径保持不变但内容可能更新，可由用户明确指定**非敏感、已经审阅的本地文件**，例如独立依赖清单、锁文件、版本证明文件或用于测试的小型模块。使用重复的 `--dependency-evidence` 参数；在 plan、run、status、resume、settle 中都传入同一组文件。计划会列出规范化路径及 SHA-256（`dependency_evidence`），不显示文件正文；未指定时列表为空。路径或内容变化、遗漏或新增文件都会使原计划/状态不匹配。文件顺序不影响核对。批准原计划后才能运行；发现不匹配时保留旧状态，重新审核并使用新的状态路径。每次测试前后也重新检查所选文件。
