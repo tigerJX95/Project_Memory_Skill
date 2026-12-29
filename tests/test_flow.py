@@ -126,12 +126,16 @@ class Flow(unittest.TestCase):
             "class Case(unittest.TestCase):\n def test_ok(self):\n"
             f"  with Path({str(marker)!r}).open('a') as f: "
             "f.write(str(Path.cwd()) + '\\n')\n", encoding='utf-8')
-        source = self.base / 'source'
+        # Windows temp paths may use 8.3 spelling, while Path.cwd()
+        # returns the long canonical location used by the runner.
+        source = (self.base / 'source').resolve()
         moved = self.base / 'identical checkout'
+        def actual_sources():
+            return [Path(line).resolve() for line in marker.read_text().splitlines()]
         shutil.copytree(source, moved)
         plan = self.call('plan','--limit','1')
         self.call('run','--limit','1','--expect-plan',plan['plan_token'])
-        self.assertEqual(marker.read_text().splitlines(), [str(source)])
+        self.assertEqual(actual_sources(), [source])
         new_queue = self.base / 'copy queue'
         shutil.copyfile(self.base/'q', new_queue)
         db = self.base/'db'
@@ -149,14 +153,14 @@ class Flow(unittest.TestCase):
                 self.assertEqual(db.stat().st_mtime_ns, checkpoint_mtime)
                 self.assertEqual(new_db.read_bytes(), checkpoint_bytes)
                 self.assertEqual(new_db.stat().st_mtime_ns, clone_mtime)
-                self.assertEqual(marker.read_text().splitlines(), [str(source)])
+                self.assertEqual(actual_sources(), [source])
         # Equivalent absolute and relative spellings resolve to the reviewed
         # paths, so a true same-checkout resume retains settled history.
         final = self.call('resume','--source',str(source),
                           '--queue',str(self.base/'q'),'--state',str(db))
         self.assertTrue(final['complete'])
         self.assertEqual(final['attempts'], {'a':1,'b':1})
-        self.assertEqual(marker.read_text().splitlines(), [str(source),str(source)])
+        self.assertEqual(actual_sources(), [source,source])
         self.assertEqual(new_db.read_bytes(), checkpoint_bytes)
 
     def test_timeout_keeps_pending_and_requires_settlement_before_retry(self):
