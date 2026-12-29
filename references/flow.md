@@ -71,16 +71,16 @@ Every status/resume replays recorded attempts in queue order and cross-checks pr
 
 ## 执行中断与待结算尝试 / Interrupted or unresolved attempts
 
-每次调用项目测试前，SQLite 先提交 `pending_attempt`（任务 ID、尝试号），再启动子进程；只有测试返回且输入和检查点一致时才原子追加结果并清除标记。已结束的失败/超时仍按原规则记录并检查尝试预算。正常 `--limit` 停点（上一项已结算）仍可在获得单独授权后继续。
+每次调用项目测试前，SQLite 先提交 `pending_attempt`（任务 ID、尝试号），再启动子进程；只有测试返回且输入和检查点一致时才原子追加结果并清除标记。正常退出的失败仍按原规则记录并检查尝试预算。超时退出 2，保留原待结算标记且不自动重试；直接测试进程被终止不代表所有派生进程都已停止。正常 `--limit` 停点（上一项已结算）仍可在获得单独授权后继续。
 
-若进程意外退出、被取消、测试执行后尚未来得及保存结果，或运行期间输入变更，标记可能留在数据库中。
+若进程意外退出、被取消、测试超时、测试执行后尚未来得及保存结果，或运行期间输入变更，标记可能留在数据库中。超时后按下列相同步骤处理，不把超时当作已结算失败。
 
 1. 使用原参数 `flow status` 只读检查（包含原依赖证据）。若输入一致且存在待结算项，返回 `pending_attempt: {"task":"first","attempt":1}`、`resume_blocked: true`、`complete: false`。标记不证明子进程曾启动、成功、失败或仍在运行。基线变化仍拒绝。
 2. **先确认旧执行器及所有测试/派生进程停止并检查副作用。** 不自动杀进程，不回滚文件，不手动编辑数据库。若无法确认或源/环境已经变化，保留旧状态，重新审阅新状态。
 3. 输入一致时可用 `flow settle` 只读预览，输出 `settlement_token`、待结算项、将记录的 `interrupted_unverified`（不是测试失败结论或通过）及结算后剩余尝试预算。明确批准该预览并确认进程停止后，使用同一令牌与 `--processes-stopped` 执行结算。原令牌绑定数据库逻辑内容、基线和所选路径；失效、重复、遗漏确认均拒绝。结算只写 SQLite、消耗原尝试预算一次，保留已结算历史，不执行测试或重跑。另行授权 resume；若预算耗尽（`attempt_budget_exhausted=true`）不得续跑，只能重新审核新状态。正常暂停无需 settle。
 4. 同一个本地状态使用同目录空文件 `<state>.executor.lock` 的系统排他锁；run、resume 和结算写入持有锁，活跃执行器会阻止其他执行或结算。保持此文件，不自行删除、替换或重建。锁文件不能证明子进程停止，也不提供跨主机/网络文件系统的分布式锁、对抗恶意改写或原子快照。status、plan、settle 预览不会创建锁或写数据库。
 
-Before every test process, the runner commits a pending task/attempt. An unresolved attempt blocks resume rather than disappearing. Status is read-only; if inputs match, it reports `pending_attempt`, `resume_blocked=true`, and `complete=false`. It cannot establish process liveness or test success. Check that the previous executor and all test/descendant processes have stopped and inspect any side effects; no automatic kill or rollback. If inputs have changed, preserve the old database and review a fresh run.
+Before every test process, the runner commits a pending task/attempt. A timeout exits 2 and leaves the attempt unresolved without retrying: stopping the direct unittest process does not guarantee its descendants stopped. A normal non-timeout failure is still recorded against the usual budget. An unresolved attempt blocks resume rather than disappearing. Status is read-only; if inputs match, it reports `pending_attempt`, `resume_blocked=true`, and `complete=false`. It cannot establish process liveness or test success. Check that the previous executor and all test/descendant processes have stopped and inspect any side effects; no automatic kill or rollback. If inputs have changed, preserve the old database and review a fresh run.
 
 With unchanged inputs, `flow settle` previews the exact pending task, `interrupted_unverified` outcome, remaining attempt budget, and token. Only after explicit approval and confirmation that previous processes have stopped, apply the original token with `--expect-settlement <token> --processes-stopped`. The token binds the logical checkpoint, baseline and selected paths; stale, replayed or unconfirmed requests refuse. Settlement records a single non-passing, unverified attempt against the original budget, runs no tests, and preserves settled history. Separately authorize resume only if budget remains; `attempt_budget_exhausted=true` requires a newly reviewed state. Normal limit pauses need no settlement.
 

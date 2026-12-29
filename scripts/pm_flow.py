@@ -212,8 +212,16 @@ def check(root, task):
                                 timeout=task["timeout"], stderr=subprocess.PIPE,
                                 encoding="utf8", errors="replace",
                                 env=dict(os.environ, PYTHONIOENCODING="utf8"))
-    except subprocess.TimeoutExpired:
-        return False, "timeout"
+    except subprocess.TimeoutExpired as exc:
+        # The direct unittest child was timed out, but descendants may still
+        # be running. Do not finalize the attempt or retry: execute_database
+        # has already committed the pending marker. Existing settlement is
+        # the explicit, budget-preserving recovery path.
+        raise ValueError(
+            "Test timed out; attempt remains unresolved. Inspect flow status, "
+            "verify the previous executor and all test/descendant processes "
+            "have stopped and check side effects, then preview settlement."
+        ) from exc
     log = result.stderr.strip()
     match = re.search(r"^Ran (\d+) tests? in .*?\n\s*OK\Z", log, re.M)
     ok = result.returncode == 0 and match and int(match[1]) >= task["minimum"]
