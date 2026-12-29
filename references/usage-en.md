@@ -46,7 +46,7 @@ The goal is to resume the project's **recorded development state**, not recover 
 
 > Use project-memory-skill to summarize this round's confirmed work, current version and commit if known, decisions, constraints, test environments and evidence, risks, open work, and concrete next step. Do not store entire chats or secrets. Show proposed archive updates and record them through the authorized maintenance workflow. If I select a new snapshot output path, use snapshot to save the concise structured state as JSON. Do not automatically push to a repository.
 
-If the archive already contains the current records, do not duplicate them. The built-in write command records test entries, not arbitrary archive edits. A snapshot records supplied state, not a code backup.
+If the archive already contains the current records, do not duplicate them. The built-in write commands preview, append after confirmation, and deduplicate test evidence and progress, decision, and issue entries; they do not perform arbitrary archive edits. A snapshot records supplied state, not a code backup.
 
 **Prompt for the new conversation (replace the placeholders):**
 
