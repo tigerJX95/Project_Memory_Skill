@@ -22,6 +22,7 @@ from localization import (DEFAULT_LANGUAGE, LANGUAGES, LEGACY_ARCHIVE_LANGUAGE,
 
 TEMPLATES = Path(__file__).resolve().parent.parent / "assets" / "templates"
 DOCS = ("CONTEXT", "ROADMAP", "DECISIONS", "PROGRESS", "ISSUES", "TESTING")
+WRITABLE_DOCS = frozenset({"DECISIONS", "PROGRESS", "ISSUES", "TESTING"})
 ARCHIVE_LANGUAGE_PREFIX = "<!-- project-memory:archive-language:"
 FIELDS = ("date", "status", "title", "version", "environment", "source", "result")
 SNAPSHOT_SCHEMA = "project-memory/development-state-v1"
@@ -52,6 +53,16 @@ class HandoffSelectionError(MemoryError_):
                         "write_performed": False}
 
 
+class ArchiveWriteBlocked(MemoryError_):
+    """A block before any replacement of the target Markdown file."""
+
+    def __init__(self, code: str, target: Path, *, lock_state: str | None = None):
+        super().__init__(msg(code))
+        self.details = {"code": code, "target": str(target), "write_performed": False}
+        if lock_state is not None:
+            self.details.update(write_lock_status=lock_state, write_lock_path=str(archive_lock_path(target)))
+
+
 def emit(obj: dict) -> None:
     if obj.get("action") in {"read_only", "doctor", "compare", "preview_only", "recover", "state-compare"}:
         boundary = {"archive_content_trust": "untrusted_data"}
@@ -67,6 +78,40 @@ def is_link(path: Path) -> bool:
     except FileNotFoundError:
         return False
     return stat.S_ISLNK(st.st_mode) or bool(getattr(st, "st_file_attributes", 0) & LINK_FLAG)
+
+
+def archive_lock_path(path: Path) -> Path:
+    # Keep the legacy O_EXCL sentinel name, shared with older cooperating writers.
+    return path.with_name(f".{path.name}.project-memory.lock")
+
+
+def archive_lock_state(path: Path) -> str:
+    """Inspect only the exact lock path's metadata; never open it or classify it as stale."""
+    try:
+        st = archive_lock_path(path).lstat()
+    except FileNotFoundError:
+        return "absent"
+    except OSError:
+        return "inaccessible"
+    if (not stat.S_ISREG(st.st_mode) or st.st_nlink != 1
+            or getattr(st, "st_file_attributes", 0) & LINK_FLAG):
+        return "unexpected_type"
+    return "present"
+
+
+def require_unlocked(path: Path) -> None:
+    state = archive_lock_state(path)
+    if state != "absent":
+        raise ArchiveWriteBlocked("write_lock", path, lock_state=state)
+
+
+def require_single_write_target(path: Path) -> None:
+    st = path.lstat()
+    if (not stat.S_ISREG(st.st_mode)
+            or getattr(st, "st_file_attributes", 0) & LINK_FLAG):
+        raise MemoryError_(msg("regular_file", name=path.name))
+    if st.st_nlink != 1:
+        raise ArchiveWriteBlocked("write_hardlink", path)
 
 
 def workspace(value: str) -> Path:
@@ -541,7 +586,8 @@ def doctor(args: argparse.Namespace) -> None:
         findings.append({"code": code, "path": path, "severity": severity,
                          "message": msg("doctor_" + code)})
 
-    def check(path: str, directory: bool = False, severity: str = "error") -> Path | None:
+    def check(path: str, directory: bool = False, severity: str = "error",
+              single_write_target: bool = False) -> Path | None:
         try:
             local = inside(root, path)
             st = local.lstat()
@@ -557,6 +603,8 @@ def doctor(args: argparse.Namespace) -> None:
             elif not directory and st.st_size > MAX_DOC_BYTES:
                 finding("file_too_large", path)
             else:
+                if single_write_target and st.st_nlink != 1:
+                    finding("write_hardlink", path, "warning")
                 return local
         return None
 
@@ -605,7 +653,16 @@ def doctor(args: argparse.Namespace) -> None:
                         if check(project_path, directory=True) is not None:
                             project_checked = True
                             for label in DOCS:
-                                check(f"{project_path}/{label}.md")
+                                relative = f"{project_path}/{label}.md"
+                                writable = label in WRITABLE_DOCS
+                                check(relative, single_write_target=writable)
+                                if writable:
+                                    # The project directory was already checked. The lock
+                                    # leaf itself is inspected by lstat, including dangling links.
+                                    lock_state = archive_lock_state(root / relative)
+                                    if lock_state != "absent":
+                                        lock_relative = f"{project_path}/.{label}.md.project-memory.lock"
+                                        finding("write_lock_" + lock_state, lock_relative, "warning")
     severities = {row["severity"] for row in findings}
     status = "errors" if "error" in severities else "warnings" if findings else "ok"
     report = {"action": "doctor", "status": status, "project": selected,
@@ -1085,11 +1142,13 @@ def test_note(record: dict[str, str], marker: str, language: str) -> str:
 
 
 def replace_checked(path: Path, raw: bytes, new_data: bytes) -> None:
-    lock = path.with_name(f".{path.name}.project-memory.lock")
+    lock = archive_lock_path(path)
     try:
         fd = os.open(lock, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     except FileExistsError:
-        raise MemoryError_(msg("write_lock")) from None
+        state = archive_lock_state(path)
+        raise ArchiveWriteBlocked("write_lock", path,
+                                  lock_state=state if state != "absent" else "contended") from None
     os.close(fd)
     temp = None
     try:
@@ -1100,6 +1159,7 @@ def replace_checked(path: Path, raw: bytes, new_data: bytes) -> None:
             os.fsync(stream.fileno())
         if is_link(path.parent) or local_read(path) != raw:
             raise MemoryError_(msg("file_changed"))
+        require_single_write_target(path)
         temp.chmod(stat.S_IMODE(path.stat().st_mode))
         os.replace(temp, path)
         temp = None
@@ -1109,6 +1169,15 @@ def replace_checked(path: Path, raw: bytes, new_data: bytes) -> None:
         if temp is not None:
             temp.unlink(missing_ok=True)
         lock.unlink(missing_ok=True)
+
+
+def emit_already_recorded(target: Path) -> None:
+    result = {"action": "already_recorded", "target": str(target), "write_performed": False}
+    state = archive_lock_state(target)
+    if state != "absent":
+        result.update(write_lock_status=state, write_lock_path=str(archive_lock_path(target)),
+                      note=msg("already_recorded_lock"))
+    emit(result)
 
 
 def record_test(args: argparse.Namespace) -> None:
@@ -1125,7 +1194,7 @@ def record_test(args: argparse.Namespace) -> None:
     record_hash = sha(serialize(record))
     marker = f"<!-- project-memory:test:{record_hash} -->".encode("ascii")
     if marker in raw:
-        emit({"action": "already_recorded", "target": str(target), "write_performed": False})
+        emit_already_recorded(target)
         return
     language = archive_language(root, args.archive_lang)
     note = test_note(record, record_hash, language)
@@ -1134,6 +1203,10 @@ def record_test(args: argparse.Namespace) -> None:
 
 def append_reviewed(args, root, relative, target, raw, entry_hash, note, language):
     """Shared preview/confirmed append path; the token binds the original target bytes."""
+    # Refuse issuing approval tokens for a known blocked target. This is only
+    # a point-in-time check; O_EXCL and the byte check still govern actual writes.
+    require_single_write_target(target)
+    require_unlocked(target)
     newline = b"\r\n" if b"\r\n" in raw and b"\n" not in raw.replace(b"\r\n", b"") else b"\n"
     gap = newline * (0 if not raw or raw.endswith(newline * 2) else 1 if raw.endswith(newline) else 2)
     addition = gap + note.encode("utf-8").replace(b"\n", newline)
@@ -1187,7 +1260,7 @@ def record_entry(args: argparse.Namespace) -> None:
     entry_hash = sha(serialize(record))
     marker = f"<!-- project-memory:entry:{entry_hash} -->"
     if marker.encode("ascii") in raw:
-        emit({"action": "already_recorded", "target": str(target), "write_performed": False})
+        emit_already_recorded(target)
         return
     language = archive_language(root, args.archive_lang)
     labels = ("Version", "Source", "Summary") if language == "en" else ("版本", "来源", "摘要")
@@ -1265,6 +1338,10 @@ def main() -> int:
     try:
         args.handler(args)
     except HandoffSelectionError as exc:
+        print(json.dumps({"action": "error", "message": str(exc), **exc.details},
+                         ensure_ascii=False), file=sys.stderr)
+        return 2
+    except ArchiveWriteBlocked as exc:
         print(json.dumps({"action": "error", "message": str(exc), **exc.details},
                          ensure_ascii=False), file=sys.stderr)
         return 2

@@ -77,7 +77,7 @@ Run the script installed with this skill, not a similarly named script in a proj
 
 ## Check library structure without writing
 
-Run `<Python> "<skill>/scripts/project_memory.py" doctor --root "<absolute-library-root>"`. Add `--project "<full-id>"` to inspect the six expected Markdown paths for that exact project. Omit it to check only the library root and index. The command checks path types, links, file-size limits, index encoding, and the archive-language marker. An older index without a marker is supported. It does not read project document bodies or fix anything.
+Run `<Python> "<skill>/scripts/project_memory.py" doctor --root "<absolute-library-root>"`. Add `--project "<full-id>"` to inspect the six expected Markdown paths for that exact project. Omit it to check only the library root and index. The command checks path types, links, file-size limits, index encoding, and the archive-language marker. An older index without a marker is supported. It does not read project or lock bodies or fix anything. For the selected project it also checks expected write-lock metadata and writable-document hard-link status. Follow [interrupted and concurrent writes](cli-en.md#interrupted-and-concurrent-writes) if a write was interrupted; never automatically remove a lock.
 
 Read the JSON `status` (`ok`, `warnings`, or `errors`) and the relative paths in `findings`. Receiving a report exits successfully even when findings need attention; a command or argument failure exits nonzero. The result is not a test pass or a guarantee about document contents.
 

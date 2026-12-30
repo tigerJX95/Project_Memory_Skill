@@ -50,7 +50,7 @@
 
 #### 4. 不走聊天界面：用空白演练库跑一遍命令
 
-需要 Python 3.10+，不用安装第三方库。先打开终端，进入**解压后直接能看到 `SKILL.md` 的技能目录**，再粘贴你系统对应的整段命令。下面会创建一个随机命名的临时库；只有 `init` 会写入演练库，后面的命令都只读。
+需要 Python 3.10+，不用安装第三方库。建议选择仍获上游安全更新的 CPython 3.11–3.15；3.10 已结束上游维护，仅保留旧环境兼容性。详见 [Python 官方版本状态](https://devguide.python.org/versions/)。先打开终端，进入**解压后直接能看到 `SKILL.md` 的技能目录**，再粘贴你系统对应的整段命令。下面会创建一个随机命名的临时库；只有 `init` 会写入演练库，后面的命令都只读。
 
 **Windows 用户先看提示符：** 如果是 `C:\...>` 而没有开头的 `PS`，通常在 CMD。先单独运行 `powershell -NoProfile`，然后确认 `Test-Path -LiteralPath .\SKILL.md -PathType Leaf` 返回 `True`。如果返回 `False`，先用 `Set-Location -LiteralPath '实际的技能目录'` 切换目录。Python 能显示版本并不代表终端类型或目录正确。
 
@@ -95,6 +95,8 @@ python3 ./scripts/project_memory.py handoff --root "$root" --project orbit-notes
 首次从旧会话迁移到新会话，请按[完整接续流程](references/usage-zh-CN.md#完整接续流程)从准备目录开始；想在终端逐条跟做，可看[跨会话完整命令演练](references/cli-zh-CN.md#跨会话完整命令演练)。不要把 `baseline`、`snapshot` 和原始对话备份混为一谈。
 
 #### 接下来怎么用
+
+- **升级兼容性：** 保留原 Markdown 档案和已有基线/状态快照，先执行只读自检及恢复核对。旧 `flow` SQLite 断点绑定执行环境和技能辅助脚本；技能辅助脚本变化后旧断点不可续跑；旧版也可能没有当前要求的执行器锁。保留旧状态作历史证据，重新预览并授权新状态，不手工创建旧锁、不删除或迁移旧数据库。
 
 - **升级技能、换电脑或恢复档案：** 更新技能不是更新记忆库。保留原档案，按[升级与恢复指南](references/usage-zh-CN.md#升级与恢复)验证目录后再继续使用。
 - **换对话或交接给别人：** 重复第 3 步即可，不必重复安装或初始化已有库。先确保上一轮重要进展已记录并可访问；有状态快照则用 `recover` 核对当前观察。
@@ -151,7 +153,7 @@ Replace the path and project ID. **What success looks like:** the reply names th
 
 #### 4. Try the same workflow directly in your terminal
 
-Use Python 3.10 or later; no third-party packages are needed. Open a terminal in the extracted skill folder that directly contains `SKILL.md`, then use the block for your shell. Each block picks a randomly named temporary library. `init` is the only command that writes to that library.
+Use Python 3.10 or later; no third-party packages are needed. Prefer maintained CPython 3.11–3.15; 3.10 is end of life and retained for legacy compatibility only. See the [official Python version status](https://devguide.python.org/versions/). Open a terminal in the extracted skill folder that directly contains `SKILL.md`, then use the block for your shell. Each block picks a randomly named temporary library. `init` is the only command that writes to that library.
 
 **On Windows, check the shell first.** If the prompt looks like `C:\...>` without `PS`, it is usually CMD. Run `powershell -NoProfile` first. Then check that `Test-Path -LiteralPath .\SKILL.md -PathType Leaf` returns `True`. If it does not, use `Set-Location -LiteralPath 'your actual skill folder'` before proceeding. Checking Python's version does not confirm the shell or folder.
 
@@ -196,6 +198,8 @@ python3 ./scripts/project_memory.py handoff --root "$root" --project orbit-notes
 Follow the [complete continuation workflow](references/usage-en.md#complete-continuation-workflow) when switching conversations. To try each operation in a terminal, see the [end-to-end command walkthrough](references/cli-en.md#end-to-end-command-walkthrough). A baseline, snapshot and raw chat backup are different things.
 
 #### Next steps
+
+- **Upgrade compatibility:** Keep existing Markdown archives, baselines and development snapshots; start with read-only inspection and recovery. A `flow` SQLite checkpoint binds the runtime environment and skill helper; a changed helper blocks resume, and an old checkpoint may lack the required executor lock. Retain the old state as historical evidence, review and approve a new state instead of creating a missing old lock, deleting or migrating the database.
 
 - **Upgrade, move, or restore:** Updating the skill does not update your archives. Keep the original files and follow the [upgrade and restore guide](references/usage-en.md#upgrade-and-restore) to check the library before resuming.
 - **Resume in another conversation:** Repeat step 3. There is no need to reinstall or initialize again.

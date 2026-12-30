@@ -72,7 +72,7 @@ pm handoff --root "$root" --project "$project" --full --lang zh-CN
 | 命令 | 结果怎么看 |
 | --- | --- |
 | `projects` | 根据索引列出项目 ID 和标准档案状态，不读取项目正文；列出项目不等于完成交接。 |
-| `doctor` | 不带项目时检查库结构和索引；给出项目后检查其标准档案路径。看 `status` 和 `findings`，成功生成报告不代表没有问题。读取结构，不打开项目正文，不修复文件。 |
+| `doctor` | 不带项目时检查库结构和索引；给出项目后检查其标准档案路径。看 `status` 和 `findings`，成功生成报告不代表没有问题。读取结构及指定项目预期写入锁的元数据，不打开项目/锁正文，不修复文件。 |
 | `handoff` | 读取所选项目的标准交接档案，连同索引和可用的库级规则。看 `project_files_read` 和 `unavailable`，确认到底读了什么。 `--full` 会尝试读更多标准档案，不会扫描任意文件。 |
 
 ### 标准档案名和实际文件数
@@ -161,7 +161,16 @@ pm record-test --root "$realRoot" --project "$realProject" --input "$realEvidenc
 pm record-test --root "$realRoot" --project "$realProject" --input "$realEvidence" --lang zh-CN --apply --expect-preview "REPLACE_WITH_APPROVED_PREVIEW_TOKEN"
 ```
 
-`written_and_verified` 表示已追加并回读；`already_recorded` 表示相同证据已存在，未重复写入，不必继续。换项目、换证据或目标档案被改动时，重新预览，不沿用旧令牌。不自动提交或推送 Git。
+`written_and_verified` 表示已追加并回读；`already_recorded` 表示匹配的证据标记已存在、本次未重复写入；如果同时报告写入锁，须按下方说明核查。换项目、换证据或目标档案被改动时，重新预览，不沿用旧令牌。不自动提交或推送 Git。
+
+### 补记中断与并行写入
+
+- 两个智能体同时补记同一份档案时，沿用旧版的 `.<档案文件名>.project-memory.lock` 排他锁和预览字节校验。仍须逐条明确批准；如果另一次写入先完成，旧预览令牌不会授权追加不同条目到已经变更的档案，须重新预览。不同档案不共享这一个锁。
+- 如果写入进程在替换文件前强制退出，可能留下锁及同目录的 `.project-memory-*` 临时文件；如果进程在替换后、回读前退出，也可能留下锁，而档案已经包含新条目。工具不自动判断哪种情况发生，不承诺掉电防护，也不能证明跨主机、非协作编辑器或恶意并发操作的安全性。
+- 先运行 `doctor --root "$root" --project "$project" --lang zh-CN`，查看 `status` 和 `findings`。仅检查该项目的四个可补记档案（PROGRESS、DECISIONS、ISSUES、TESTING）的预期锁路径元数据：`write_lock_present`（普通单链接锁存在，可能活跃或遗留）、`write_lock_unexpected_type`（链接、非普通文件或多硬链接）、`write_lock_inaccessible`（无法安全检查）。`write_hardlink` 表示待补记档案具有多个硬链接，禁止新补记预览/写入，避免原子替换造成硬链接别名分离；不等同于禁止读取。发现这些事项均为需核对的提醒，不读取锁/项目正文、不自动清理，也不枚举任意临时文件。
+- 当前有锁或无法检查时，新条目的预览与获批写入返回退出码 2，错误 `code: write_lock`、`write_lock_status`、`write_lock_path`；不签发新令牌、不替换目标。若是刚发生锁争用，状态可能为 `contended`。硬链接目标返 `code: write_hardlink`。这些检查为时点观察，即使预览时无锁，真正写入仍要获取排他锁。
+- 如出现 `already_recorded` 且附 `write_lock_status`，匹配的条目标记虽已存在，本次没有写入或解除锁；不能据此声称先前已完整回读。先用只读 handoff 核对实际条目及其他证据。
+- **人工恢复**：等待正常写入结束；若怀疑进程中断，停止并独立核实所有相关写入会话及可能涉及同一档案的同步操作已结束，再检查实际目标内容、匹配标记与已确认归属的临时文件（不自动替换或合并）。状态不明时保留阻塞。只有用户确认确为遗留普通锁，并明确授权人工维护，才由用户处理准确的锁文件；不要自动删除、不跟随可疑链接或批量清理临时文件。对于硬链接档案，先由用户明确选择正确的独立普通文件。恢复后重新运行 doctor 及只读交接，再重新预览并获得明确确认：即使目标字节未变、确定性的令牌恰好与上次相同，也不沿用旧批准。已匹配的记录仍不重复补记。
 
 ## 6. 常见参数与排错
 
