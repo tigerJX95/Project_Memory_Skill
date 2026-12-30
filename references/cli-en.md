@@ -72,7 +72,7 @@ pm handoff --root "$root" --project "$project" --full --lang en
 | Command | How to read the result |
 | --- | --- |
 | `projects` | Lists indexed project IDs and standard file status. It does not read project bodies or complete a handoff. |
-| `doctor` | Checks library structure and index, plus standard paths for a selected project if given. Check `status` and `findings`, not just the exit code. It does not open project bodies or repair files. |
+| `doctor` | Checks library structure and index, plus standard paths for a selected project if given. Check `status` and `findings`, not just the exit code. It inspects the selected project’s expected write-lock metadata; it does not open project or lock bodies or repair files. |
 | `handoff` | Reads standard handoff files for the selected project and available library-level guidance. Check `project_files_read` and `unavailable`. `--full` tries the remaining standard project files; it does not scan arbitrary files. |
 
 ### Standard names versus the actual file count
@@ -161,7 +161,16 @@ Only once the listed `target` and complete `entry_markdown` are explicitly appro
 pm record-test --root "$realRoot" --project "$realProject" --input "$realEvidence" --lang en --apply --expect-preview "REPLACE_WITH_APPROVED_PREVIEW_TOKEN"
 ```
 
-`written_and_verified` means the entry was appended and read back. `already_recorded` means the same evidence was present; no further step is necessary. If the target, evidence, or archive contents change, obtain a fresh preview rather than reusing the old token. No Git commit or push takes place.
+`written_and_verified` means the entry was appended and read back. `already_recorded` means a matching evidence marker was present and no duplicate was written; if a lock is reported, investigate it as described below. If the target, evidence, or archive contents change, obtain a fresh preview rather than reusing the old token. No Git commit or push takes place.
+
+### Interrupted and concurrent writes
+
+- Two agents appending to the same document share the existing `.<document-filename>.project-memory.lock` exclusive sentinel with older versions and the preview byte check. Explicitly approve each entry. If another append finishes first, the old preview token cannot authorize a different entry against the changed document; preview again. Individual documents have separate locks.
+- A writer killed before replacement can leave the lock and a same-directory `.project-memory-*` temporary file. A writer killed after replacement but before readback can leave a lock even when the new entry is present. The helper does not automatically determine which occurred. It is not a power-loss guarantee or protection against cross-host, uncooperative or malicious writers.
+- Run `doctor --root "$root" --project "$project" --lang en` first and inspect its `status` and `findings`. It checks metadata only for the four writable documents' expected lock paths (PROGRESS, DECISIONS, ISSUES, TESTING): `write_lock_present` (ordinary single-link lock exists, live or abandoned), `write_lock_unexpected_type` (linked, nonregular, or multiple hard links), `write_lock_inaccessible` (cannot inspect safely). `write_hardlink` reports a multiply-linked writable document; previewing a new entry or writing is blocked to avoid separating hard-linked aliases during atomic replacement, but read-only operations are not generally blocked. These are warnings for review; lock and project bodies are not opened, nothing is cleaned up, and arbitrary temporary files are not enumerated.
+- While a lock is present or inaccessible, a new entry preview or approved apply exits 2 with `code: write_lock`, `write_lock_status`, and `write_lock_path`; no new token or target replacement. A just-contested lock may report `contended`. A hardlinked target reports `code: write_hardlink`. These checks are point-in-time observations; even a successful preview still requires the exclusive lock for the actual write.
+- An `already_recorded` response with `write_lock_status` means the matching entry marker exists, but no new write or lock recovery took place. This does not establish prior readback. Inspect the actual entry and evidence with read-only handoff first.
+- **Manual recovery:** Wait for an active writer to finish. If interruption is suspected, stop and independently verify all relevant writers and any synchronization touching the same document are finished; inspect the actual target, matching marker, and any separately identified leftover temporary file, without automatic merging or replacement. When uncertain, keep the block. Only when the user confirms a normal lock is abandoned and explicitly authorizes manual maintenance should the user handle that exact lock file. Do not automatically remove it, follow suspicious links, or bulk-clean temporary files. If the target has multiple hard links, first have the user select the correct independent regular file. After recovery, rerun doctor and read-only handoff, then obtain a fresh preview and explicit approval. The same deterministic token value for unchanged bytes is not renewed approval. Matching records remain deduplicated.
 
 ## 6. Options and troubleshooting
 
