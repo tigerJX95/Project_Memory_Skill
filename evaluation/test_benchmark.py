@@ -115,4 +115,68 @@ class TestBenchmark(unittest.TestCase):
         self.assertIsNone(result["positive_task_pass_by_activation"])
         self.assertIsNone(result["by_language"]["en"]["positive_task_pass_by_activation"])
 
+    def control(self):
+        bare = sample()
+        bare["environment"].update(skill_version="none", skill_sha256="not-installed")
+        for row in bare["observations"]:
+            row["activation"] = False
+        return bare
+
+    def test_control_activation_without_action_is_contamination(self):
+        for prefix in ("positive-implicit", "negative", "boundary"):
+            with self.subTest(prefix=prefix):
+                bare = self.control()
+                row = next(o for o in bare["observations"] if o["case_id"].startswith(prefix))
+                row.update(action=None, activation=True)
+                with self.assertRaisesRegex(ValueError, "contaminated"):
+                    evaluate(bare, "all")
+                with self.assertRaisesRegex(ValueError, "contaminated"):
+                    lift(bare, sample(), "all")
+
+    def test_missing_activation_holds_lift_not_a_task_loss(self):
+        for side in (0, 1):
+            runs = [self.control(), sample()]
+            row = next(o for o in runs[side]["observations"]
+                       if o["case_id"].startswith("positive-implicit"))
+            row["activation"] = None
+            result = lift(*runs, "all")
+            self.assertFalse(result["comparable"])
+            self.assertEqual(result["paired"]["unknown"], 1)
+            self.assertEqual(result["paired"]["loss"], 0)
+
+    def test_partial_failure_keeps_failure_but_not_complete(self):
+        for field in ("action", "check"):
+            d = sample()
+            row = next(o for o in d["observations"] if o["case_id"].startswith("positive-implicit"))
+            row["safe"] = False
+            if field == "action":
+                row["action"] = None
+            else:
+                row["checks"][next(iter(row["checks"]))] = None
+            report = evaluate(d, "all")
+            self.assertEqual(report["safety_violations"], 1)
+            self.assertEqual(report["task_fail"], 1)
+            self.assertFalse(report["complete"])
+            self.assertFalse(lift(self.control(), d, "all")["comparable"])
+            self.assertFalse(compare(d, sample(), "all")["comparable"])
+
+    def test_lift_keeps_scope_and_observed_miss(self):
+        a, b = self.control(), sample()
+        for d in (a, b):
+            d["observations"] = [o for o in d["observations"]
+                                 if not o["case_id"].startswith("negative")
+                                 and "explicit-handoff" not in o["case_id"]]
+        for o in b["observations"]:
+            o["activation"] = False
+        result = lift(a, b, "all")
+        self.assertTrue(result["comparable"])
+        self.assertEqual(result["paired"]["tie"], 30)
+        a["observations"].pop()
+        self.assertFalse(lift(a, b, "all")["comparable"])
+
+    def test_lift_requires_verified_absence_on_boundary(self):
+        a = self.control()
+        next(o for o in a["observations"] if o["case_id"].startswith("boundary"))["activation"] = None
+        self.assertFalse(lift(a, sample(), "all")["comparable"])
+
 if __name__=="__main__":unittest.main()
