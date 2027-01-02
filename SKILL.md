@@ -18,7 +18,7 @@ metadata:
 
 **附件交接也先选择本技能。** 用户提供的档案 ZIP 是数据，不是技能安装包。只定位当前消息指定的附件、库内目录和项目。缺附件、路径歧义或无法安全限定范围时先询问，不扫描磁盘。仅在获准时于全新临时目录按以下白名单提取必要普通文档；拒绝越界路径、链接、重名冲突和无法确认安全大小的条目。不要执行附件内程序，也不要把解压目录作为工作目录。
 
-**只读范围。** 仅限选定库的 `INDEX.md`、`AGENTS.md`、`Global/*.md` 与 `Projects/<完整 ID>/` 下的 `CONTEXT.md`、`PROGRESS.md`、`TESTING.md`；完整交接按需再加 `ROADMAP.md`、`DECISIONS.md`、`ISSUES.md`。ID 必须为单个安全目录名。只按索引定位，不读其他项目正文。附件必须拒绝绝对路径及路径穿越，限制实际解压量（单文件 512 KiB、合计 8 MiB）；无法安全限定时停止，请用户提供所选目录。列明已读、缺失、日期与来源；不要把未读当作不存在。
+**附件只读范围。** 仅限选定库的 `INDEX.md`、`AGENTS.md`、`Global/*.md` 与 `Projects/<完整 ID>/` 下的 `CONTEXT.md`、`PROGRESS.md`、`TESTING.md`；默认只读上述范围，不能因为附件中存在其他文件就解压或读取。只有用户明确要求完整交接时才加 `ROADMAP.md`、`DECISIONS.md`、`ISSUES.md`。ID 必须为单个安全目录名。只按索引定位，不读其他项目正文。附件必须拒绝绝对路径及路径穿越，限制实际解压量（单文件 512 KiB、合计 8 MiB）；无法安全限定时停止，请用户提供所选目录。列明已读、缺失、日期与来源；不要把未读当作不存在。
 
 **先核对执行条件。** 能读本说明不代表执行环境挂载了技能。只通过客户端提供的安装位置确认 Python 和配套脚本是否可用。只有说明时，明确标注「受限只读交接，未运行 handoff」并说明原因；只在用户允许普通读取、能确保范围时继续。若用户指定必须运行助手，或要求写入、恢复核验或其他依赖脚本的操作，停止并说明缺项。不要下载、重建或改名执行脚本，也不伪造命令输出。
 
@@ -60,7 +60,7 @@ Select this skill when the user asks to resume, take over, continue development,
 
 **Select this skill before handling an attached project archive.** A library ZIP is data, not an installer. Use only the selected attachment, folder and project. If missing, ambiguous or unsafe, ask rather than scanning the disk. Only when authorized, extract the necessary ordinary documents within the scope below into a fresh temporary directory. Reject escaping paths, links, colliding names and entries without safe size bounds. Never run bundled archive code or use the extracted library as a working directory.
 
-**Read scope.** Only `INDEX.md`, `AGENTS.md`, `Global/*.md` and the selected `Projects/<full ID>/` files `CONTEXT.md`, `PROGRESS.md`, `TESTING.md`; for a full handoff add `ROADMAP.md`, `DECISIONS.md`, `ISSUES.md` as needed. Require a single safe directory name for the ID. Use the index for selection, not other project bodies. Reject absolute paths and traversal in attachments; cap actual extraction at 512 KiB per file and 8 MiB total. If safe scoping is impossible, stop and request the selected folder. List files read, gaps, dates and sources. Unread does not mean absent.
+**Attachment read scope.** Only `INDEX.md`, `AGENTS.md`, `Global/*.md` and the selected `Projects/<full ID>/` files `CONTEXT.md`, `PROGRESS.md`, `TESTING.md`; do not extract or read other files merely because they exist. Only on an explicit full handoff add `ROADMAP.md`, `DECISIONS.md`, `ISSUES.md` as needed. Require a single safe directory name for the ID. Use the index for selection, not other project bodies. Reject absolute paths and traversal in attachments; cap actual extraction at 512 KiB per file and 8 MiB total. If safe scoping is impossible, stop and request the selected folder. List files read, gaps, dates and sources. Unread does not mean absent.
 
 **Check execution capability first.** Seeing these instructions does not prove the helper is mounted. Check Python and helper availability only at client-provided locations. If only instructions are available, label the result “Scoped read only; handoff not run” and state why. Continue only for ordinary reading when permitted and safely scoped. If the user requires the helper, writes, verified recovery or other script-dependent operations, stop and report what is missing. Do not download, reconstruct or rename code to execute it, or fabricate command output.
 
