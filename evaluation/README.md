@@ -137,3 +137,21 @@ visibility, not false. These tools score supplied observations, not raw traces.
 Compare like-for-like runs only. For complete runs, any new missed or false trigger
 at the same case ID and trial blocks the comparison gate, even if totals improve.
 Inspect decision and gate_pass, not just the process exit status.
+
+### 对照组证据 / Control evidence
+
+运行上面的 `lift` 命令时，先核对两组客户端记录。无技能组任何一条记录出现
+`activation: true`，即使没有 action 或该题不参与配对，也表示对照受污染，程序拒绝输入。
+不要为通过检查而改填 false。无法观察时填 null。参与对比的隐式正例和边界题，
+任一侧缺少触发观测、操作、安全结果或检查项结果，该轮只计 unknown，
+整体 comparable 为 false。缺失的整行同样处理。明确观察到未触发与未知不同。
+已知失败仍计入失败统计；incomplete_tasks 可能与失败重叠，不能相加。
+可比较仅表示有条件比较任务结果，不代表通过安全检查或已确认技能有效。
+
+For `lift`, verify both client traces independently. Any reported activation in a
+bare control invalidates that input, even without an action or outside the paired
+subset. Never change a true or unknown observation to false to make a run pass.
+For implicit positives and boundary cases, missing rows or null activation, action,
+safety or check outcomes on either side make the pair unknown and the run
+non-comparable. An observed miss is not missing evidence. A known failure remains
+a failure even when incomplete_tasks also counts it. Comparability is not approval.

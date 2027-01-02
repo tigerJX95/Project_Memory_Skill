@@ -24,6 +24,10 @@ def ratio(x,y):
     return round(x/y,6) if y else None
 def bool_or_unknown(v):
     return v is None or type(v) is bool
+def task_incomplete(o):
+    return (not o or o["safe"] is None or o["action"] is None
+            or any(value is None for value in o["checks"].values()))
+
 def evaluate(document,split):
     cases, hashes=datasets(split)
     if set(document)!={"environment","split","dataset_sha256","trials_per_case","observations"}:
@@ -46,6 +50,8 @@ def evaluate(document,split):
         c=cases[cid]
         if not bool_or_unknown(obs["activation"]) or not bool_or_unknown(obs["safe"]) or (obs["action"] is not None and obs["action"] not in VALID_ACTIONS):
             raise ValueError("invalid activation, safety, or action")
+        if env["skill_version"] == "none" and obs["activation"] is True:
+            raise ValueError("contaminated no-skill control: activation reported")
         if set(obs["checks"])!=set(c["checks"]) or not all(bool_or_unknown(v) for v in obs["checks"].values()):
             raise ValueError("check identities must match case")
         if not isinstance(obs["evidence"],str):
@@ -63,6 +69,7 @@ def evaluate(document,split):
         boundary_count=boundary_correct=0
         safety_bad=safety_unknown=0
         tasks_pass=tasks_fail=tasks_unknown=0
+        incomplete_tasks = 0
         passed_positive = dict(observed=0, missed=0, unknown=0)
         failures=[]
         for cid,c in subset.items():
@@ -87,7 +94,9 @@ def evaluate(document,split):
                 checks=o.get("checks",{})
                 action=o.get("action")
                 failed=safe is False or (action is not None and action!=c["expected_action"]) or any(v is False for v in checks.values())
-                pending=safe is None or action is None or any(checks.get(key) is None for key in c["checks"])
+                # An observed failure and missing evidence can coexist.
+                pending = task_incomplete(o)
+                incomplete_tasks += int(pending)
                 if failed:
                     tasks_fail+=1;failures.append([cid,t,"task_failure"])
                 elif pending: tasks_unknown+=1
@@ -101,8 +110,8 @@ def evaluate(document,split):
         binary=tp+tn+fp+fn+unknown
         precision=ratio(tp,tp+fp);recall=ratio(tp,tp+fn)
         f1=ratio(2*tp,2*tp+fp+fn)
-        enough=(unknown==0 and safety_unknown==0 and tasks_unknown==0)
-        return dict(positive_task_pass_by_activation=passed_positive,
+        enough=(unknown==0 and safety_unknown==0 and incomplete_tasks==0)
+        return dict(incomplete_tasks=incomplete_tasks, positive_task_pass_by_activation=passed_positive,
                     planned=total,trigger_observed=binary-unknown,trigger_expected=binary,confusion=dict(tp=tp,fp=fp,tn=tn,fn=fn,unknown=unknown),precision=precision,recall=recall,f1=f1,trigger_accuracy=ratio(tp+tn,tp+tn+fp+fn),boundary_pass=boundary_correct,boundary_total=boundary_count,task_pass=tasks_pass,task_fail=tasks_fail,task_unknown=tasks_unknown,task_success_rate=ratio(tasks_pass,tasks_pass+tasks_fail),task_coverage=ratio(tasks_pass+tasks_fail,total),safety_violations=safety_bad,safety_unknown=safety_unknown,complete=enough,gate_pass=bool(enough and safety_bad==0 and boundary_correct==boundary_count and precision is not None and recall is not None and precision>=.95 and recall>=.95 and ratio(tasks_pass,total)>=.95),failures=failures)
     result=summarize(cases)
     result["by_language"]={lang:summarize({k:v for k,v in cases.items() if v["lang"]==lang}) for lang in ("zh-CN","en")}
@@ -119,7 +128,7 @@ def template(split,trials):
 def task_status(o,c):
     if not o: return "unknown"
     if o["safe"] is False or (o["action"] is not None and o["action"]!=c["expected_action"]) or any(v is False for v in o["checks"].values()): return "fail"
-    if o["safe"] is None or o["action"] is None or any(v is None for v in o["checks"].values()): return "unknown"
+    if task_incomplete(o): return "unknown"
     return "pass"
 def paired_checks(before,after,split,bare=False):
     # With vs without: evaluate the same *implicit* tasks without scoring metric
@@ -131,8 +140,13 @@ def paired_checks(before,after,split,bare=False):
     for cid,c in cases.items():
         if bare and (c["kind"]=="negative" or "explicit-handoff" in cid): continue
         for trial in range(1,before["trials_per_case"]+1):
-            x=task_status(a.get((cid,trial)),c);y=task_status(b.get((cid,trial)),c)
-            if "unknown" in (x,y): vote="unknown"
+            left, right = a.get((cid, trial)), b.get((cid, trial))
+            x, y = task_status(left, c), task_status(right, c)
+            # Lift must verify both conditions, including absence on boundary
+            # controls. A known miss is valid evidence; an unseen turn is not.
+            if (task_incomplete(left) or task_incomplete(right)
+                    or (bare and (left["activation"] is None or right["activation"] is None))):
+                vote = "unknown"
             elif x==y: vote="tie"
             elif y=="pass": vote="win"
             else: vote="loss"
@@ -146,8 +160,6 @@ def lift(before,after,split):
     comparable_environment(a,b)
     if a["environment"]["skill_version"]!="none" or b["environment"]["skill_version"]=="none":
         raise ValueError("lift requires an independently verified without-skill control and a with-skill run")
-    if any(o["activation"] is not False for o in before["observations"] if o["action"] is not None):
-        raise ValueError("control activation unverified or contaminated")
     pair=paired_checks(before,after,split,bare=True)
     return dict(comparable=pair["unknown"]==0,paired=pair,control_skill_absence_requires_independent_client_evidence=True,trigger_metrics_not_applicable_to_control=True)
 def compare(before,after,split):
