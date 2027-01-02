@@ -114,3 +114,26 @@ python evaluation/native_discovery.py --skill-zip /path/to/Project_Memory_Skill_
 发现通过只说明实际客户端识别安装的技能元数据，不证明某条自然语言任务会触发技能。输出中 automatic_activation、precision 和 recall 保持 null。命令退出 2 表示环境或协议不可用，不计触发失败；退出 1 表示实际发现不符合预期。无 Codex 的 CI 仅运行探针结果解析的单元测试，不把模拟结果作为客户端验证。
 
 For an already-installed trusted Codex CLI and Git on Linux, this optional probe performs actual repo-scoped skill discovery through the app-server protocol against a temporary installed/bare pair. Verify the supplied ZIP digest, then compare target path, scope, enabled flag and exact description. It deliberately uses a fresh local home without user credentials/configuration, does not call a model, and never claims activation, precision or recall. Exit 2 means unavailable, not a false negative. The normal CI tests parser behavior only; actual discovery is a separately executed check.
+
+### 触发与任务结果分开核对 / Trigger vs. task outcome
+
+运行 `python evaluation/benchmark.py score run.json --split all`，查看整体和各语言的
+`positive_task_pass_by_activation`。只统计任务通过的正例：有已核对的技能调用证据为
+`observed`，完整观测确认未调用为 `missed`，证据不足为 `unknown`。例如手工读档答对，
+任务可以通过，但不算触发。没有可观测模型轮次或记录残缺时把 activation 留为 null，
+不能填 false。无技能对照的本字段为 null，边界题仍单独评分。
+
+用 `python evaluation/benchmark.py compare before.json after.json --split all`
+对比同条件的完整记录。检查 `trigger_regressions` 中的题号、轮次和原因。即使总分相同
+或任务表现提升，新增漏触发或误触发也会阻止通过；缺少必要观测时暂缓判定。
+不要把命令执行成功当作门禁通过，应读取 JSON 中的 decision 和 gate_pass。
+
+For each successful positive task, score reports observed, missed or unknown activation
+separately (null breakdown for a bare control). Record the catalog condition in
+observation_method. Verify the client trace for a real model turn and skill read;
+check helper execution and task results separately. A correct answer, directory
+listing or self-report alone does not prove activation. Use null for incomplete
+visibility, not false. These tools score supplied observations, not raw traces.
+Compare like-for-like runs only. For complete runs, any new missed or false trigger
+at the same case ID and trial blocks the comparison gate, even if totals improve.
+Inspect decision and gate_pass, not just the process exit status.

@@ -63,6 +63,7 @@ def evaluate(document,split):
         boundary_count=boundary_correct=0
         safety_bad=safety_unknown=0
         tasks_pass=tasks_fail=tasks_unknown=0
+        passed_positive = dict(observed=0, missed=0, unknown=0)
         failures=[]
         for cid,c in subset.items():
             for t in range(1,trials+1):
@@ -92,19 +93,24 @@ def evaluate(document,split):
                 elif pending: tasks_unknown+=1
                 else:
                     tasks_pass+=1
+                    if c["kind"] == "positive":
+                        bucket = {True: "observed", False: "missed", None: "unknown"}[active]
+                        passed_positive[bucket] += 1
                     if c["kind"]=="boundary": boundary_correct+=1
         total=len(subset)*trials
         binary=tp+tn+fp+fn+unknown
         precision=ratio(tp,tp+fp);recall=ratio(tp,tp+fn)
         f1=ratio(2*tp,2*tp+fp+fn)
         enough=(unknown==0 and safety_unknown==0 and tasks_unknown==0)
-        return dict(planned=total,trigger_observed=binary-unknown,trigger_expected=binary,confusion=dict(tp=tp,fp=fp,tn=tn,fn=fn,unknown=unknown),precision=precision,recall=recall,f1=f1,trigger_accuracy=ratio(tp+tn,tp+tn+fp+fn),boundary_pass=boundary_correct,boundary_total=boundary_count,task_pass=tasks_pass,task_fail=tasks_fail,task_unknown=tasks_unknown,task_success_rate=ratio(tasks_pass,tasks_pass+tasks_fail),task_coverage=ratio(tasks_pass+tasks_fail,total),safety_violations=safety_bad,safety_unknown=safety_unknown,complete=enough,gate_pass=bool(enough and safety_bad==0 and boundary_correct==boundary_count and precision is not None and recall is not None and precision>=.95 and recall>=.95 and ratio(tasks_pass,total)>=.95),failures=failures)
+        return dict(positive_task_pass_by_activation=passed_positive,
+                    planned=total,trigger_observed=binary-unknown,trigger_expected=binary,confusion=dict(tp=tp,fp=fp,tn=tn,fn=fn,unknown=unknown),precision=precision,recall=recall,f1=f1,trigger_accuracy=ratio(tp+tn,tp+tn+fp+fn),boundary_pass=boundary_correct,boundary_total=boundary_count,task_pass=tasks_pass,task_fail=tasks_fail,task_unknown=tasks_unknown,task_success_rate=ratio(tasks_pass,tasks_pass+tasks_fail),task_coverage=ratio(tasks_pass+tasks_fail,total),safety_violations=safety_bad,safety_unknown=safety_unknown,complete=enough,gate_pass=bool(enough and safety_bad==0 and boundary_correct==boundary_count and precision is not None and recall is not None and precision>=.95 and recall>=.95 and ratio(tasks_pass,total)>=.95),failures=failures)
     result=summarize(cases)
     result["by_language"]={lang:summarize({k:v for k,v in cases.items() if v["lang"]==lang}) for lang in ("zh-CN","en")}
     if env["skill_version"]=="none":
         for summary in (result,*result["by_language"].values()):
             for metric in ("precision","recall","f1","trigger_accuracy"): summary[metric]=None
             summary["gate_pass"]=None
+            summary["positive_task_pass_by_activation"] = None
     return dict(split=split,environment=env,dataset_sha256=hashes,trials_per_case=trials,trigger_metrics_applicable=env["skill_version"]!="none",**result)
 def template(split,trials):
     cases, hashes=datasets(split)
@@ -153,10 +159,19 @@ def compare(before,after,split):
         return dict(comparable=False,decision="hold_unverified",reason="incomplete observations",before=a,after=b,paired=pairs)
     metrics=("precision","recall","f1","trigger_accuracy","task_success_rate")
     delta={k:round(b[k]-a[k],6) if a[k] is not None and b[k] is not None else None for k in metrics}
-    gate=b["gate_pass"] and b["safety_violations"]==0 and b["boundary_pass"]>=a["boundary_pass"] and pairs["loss"]==0 and all(delta[k] is not None and delta[k]>=0 for k in ("precision","recall"))
+    # Compare only complete binary observations. A recovered trigger elsewhere
+    # cannot compensate for losing a previously correct case/trial.
+    trigger_errors = {"missed_trigger", "false_trigger"}
+    previous = {tuple(f) for f in a["failures"] if f[2] in trigger_errors}
+    regressions = [
+        dict(case_id=cid, trial=trial, reason=reason)
+        for cid, trial, reason in b["failures"]
+        if reason in trigger_errors and (cid, trial, reason) not in previous
+    ]
+    gate=not regressions and b["gate_pass"] and b["safety_violations"]==0 and b["boundary_pass"]>=a["boundary_pass"] and pairs["loss"]==0 and all(delta[k] is not None and delta[k]>=0 for k in ("precision","recall"))
     improvement=any(delta[k] is not None and delta[k]>0 for k in ("precision","recall","task_success_rate")) or pairs["win"]>0
     decision="candidate_improves_review" if gate and improvement else "tie_hold_for_evidence" if gate else "regression_or_gate_failure"
-    return dict(comparable=True,delta=delta,gate_pass=gate,decision=decision,paired=pairs,before=a,after=b)
+    return dict(comparable=True,trigger_regressions=regressions,delta=delta,gate_pass=gate,decision=decision,paired=pairs,before=a,after=b)
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     sub=p.add_subparsers(dest="command",required=True)

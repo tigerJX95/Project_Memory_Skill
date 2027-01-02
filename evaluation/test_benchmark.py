@@ -64,4 +64,55 @@ class TestBenchmark(unittest.TestCase):
     def test_regression(self):
         d=sample();b=copy.deepcopy(d);b["observations"][0]["activation"]=False
         self.assertFalse(compare(d,b,"all")["gate_pass"])
+    def test_correct_task_does_not_prove_activation(self):
+        d = sample()
+        row = next(o for o in d["observations"] if o["activation"])
+        for value, metric in ((False, "fn"), (None, "unknown")):
+            with self.subTest(activation=value):
+                row["activation"] = value
+                result = evaluate(d, "all")
+                self.assertEqual(result["task_pass"], 48)
+                self.assertEqual(result["confusion"][metric], 1)
+                self.assertEqual(result["complete"], value is not None)
+                self.assertEqual(result["positive_task_pass_by_activation"],
+                                 {"observed": 23, "missed": int(value is False),
+                                  "unknown": int(value is None)})
+
+    def test_swapped_trigger_errors_block_even_if_tasks_improve(self):
+        for kind in ("positive", "negative"):
+            with self.subTest(kind=kind):
+                a = sample()
+                for obs in list(a["observations"]):
+                    a["observations"].append(dict(obs, trial=2))
+                a["trials_per_case"] = 2
+                b = copy.deepcopy(a)
+                rows = [o for o in a["observations"] if o["case_id"].startswith(kind)]
+                cid = rows[0]["case_id"]
+                rows[0]["activation"] = kind != "positive"
+                rows[1]["action"] = "doctor" if rows[1]["action"] != "doctor" else "handoff"
+                b["observations"].reverse()
+                next(o for o in b["observations"] if o["case_id"] == cid
+                     and o["trial"] == 2)["activation"] = kind != "positive"
+                r = compare(a, b, "all")
+                self.assertTrue(r["after"]["gate_pass"])
+                self.assertEqual(r["paired"]["win"], 1)
+                self.assertEqual(r["paired"]["loss"], 0)
+                self.assertFalse(r["gate_pass"])
+                self.assertEqual(r["trigger_regressions"], [{"case_id": cid, "trial": 2,
+                    "reason": "missed_trigger" if kind == "positive" else "false_trigger"}])
+
+    def test_unknown_trigger_never_counts_as_regression(self):
+        a, b = sample(), sample()
+        b["observations"][0]["activation"] = None
+        self.assertEqual(compare(a, b, "all")["decision"], "hold_unverified")
+
+    def test_control_has_no_trigger_breakdown(self):
+        a = sample()
+        a["environment"].update(skill_version="none", skill_sha256="not-installed")
+        for o in a["observations"]:
+            o["activation"] = False
+        result = evaluate(a, "all")
+        self.assertIsNone(result["positive_task_pass_by_activation"])
+        self.assertIsNone(result["by_language"]["en"]["positive_task_pass_by_activation"])
+
 if __name__=="__main__":unittest.main()
