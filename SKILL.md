@@ -1,9 +1,9 @@
 ---
 name: project-memory-skill
-description: 用户要求接手项目、只读交接或从指定 Markdown 记忆库路径和项目 ID 继续开发时使用（不必点名技能）；也用于记停点、初始化、自检、档案/快照对比、只读恢复、预览确认后补记进度、决策、问题及已核实的测试证据。 Use for resuming a project or a read-only handoff from a user-selected Markdown memory path and project ID, even without naming the skill; initialize or inspect a library, compare handoffs/checkpoints, save or reconcile development state, and record progress, decisions, issues or verified tests after preview and approval. 预览、检查或恢复明确授权的可信本地 unittest 测试队列。 Plan, inspect or resume explicitly authorized trusted local unittest queues. 不用于仅讨论概念或未要求读取档案的普通开发任务。 Not for concept-only questions or ordinary development without an archive operation.
+description: 用户要求接手项目、只读交接或从指定 Markdown 记忆库（含附件 ZIP 内的目录）和项目 ID 继续开发时使用（不必点名技能）；也用于记停点、初始化、自检、档案/快照对比、只读恢复、预览确认后补记进度、决策、问题及已核实的测试证据。 Use for resuming a project or a read-only handoff from a selected Markdown library (folder or folder in an attached ZIP) and project ID, even without naming the skill; initialize or inspect a library, compare handoffs/checkpoints, save or reconcile development state, and record progress, decisions, issues or verified tests after preview and approval. 预览、检查或恢复明确授权的可信本地 unittest 测试队列。 Plan, inspect or resume explicitly authorized trusted local unittest queues. 不用于仅讨论概念或未要求读取档案的普通开发任务。 Not for concept-only questions or ordinary development without an archive operation.
 license: MIT
 metadata:
-  version: '0.10.0'
+  version: '0.11.0-test.1'
 ---
 
 # 项目记忆 / Project Memory
@@ -15,6 +15,12 @@ metadata:
 ### 何时使用及执行入口
 
 当用户要求从项目记忆库「接手项目」「只读交接」「恢复开发」或「接着做」，即使未点名技能，也应选择本技能；若给出库路径与项目 ID，不需要再次询问。仅出现路径、项目名、讨论记忆概念或普通开发任务不构成触发；用户明确不读取档案或不调用工具时遵守。
+
+**附件交接也先选择本技能。** 用户提供的档案 ZIP 是数据，不是技能安装包。只定位当前消息指定的附件、库内目录和项目。缺附件、路径歧义或无法安全限定范围时先询问，不扫描磁盘。仅在获准时于全新临时目录按以下白名单提取必要普通文档；拒绝越界路径、链接、重名冲突和无法确认安全大小的条目。不要执行附件内程序，也不要把解压目录作为工作目录。
+
+**只读范围。** 仅限选定库的 `INDEX.md`、`AGENTS.md`、`Global/*.md` 与 `Projects/<完整 ID>/` 下的 `CONTEXT.md`、`PROGRESS.md`、`TESTING.md`；完整交接按需再加 `ROADMAP.md`、`DECISIONS.md`、`ISSUES.md`。ID 必须为单个安全目录名。只按索引定位，不读其他项目正文。附件必须拒绝绝对路径及路径穿越，限制实际解压量（单文件 512 KiB、合计 8 MiB）；无法安全限定时停止，请用户提供所选目录。列明已读、缺失、日期与来源；不要把未读当作不存在。
+
+**先核对执行条件。** 能读本说明不代表执行环境挂载了技能。只通过客户端提供的安装位置确认 Python 和配套脚本是否可用。只有说明时，明确标注「受限只读交接，未运行 handoff」并说明原因；只在用户允许普通读取、能确保范围时继续。若用户指定必须运行助手，或要求写入、恢复核验或其他依赖脚本的操作，停止并说明缺项。不要下载、重建或改名执行脚本，也不伪造命令输出。
 
 普通项目交接的执行入口是已安装技能自带的 `scripts/project_memory.py handoff`，不是先人工读取 Markdown。确认目标唯一且可访问、命令执行获准、Python 与助手可用后，必须先运行 `<Python> "<技能目录>/scripts/project_memory.py" handoff --root "<用户指定库根目录>" --project "<完整项目 ID>"`（需要完整档案时加 `--full`），从实际 JSON 结果核对 `action: read_only`、`write_performed: false`、读取和缺失清单，再组织交接。快照恢复还需按下文核对 `recover`；单纯自检、对比或补记使用对应子命令，不强行先 handoff。
 
@@ -51,6 +57,12 @@ metadata:
 ### When to use and execution entry point
 
 Select this skill when the user asks to resume, take over, continue development, or prepare a read-only handoff from a project memory archive, even without naming the skill. Do not re-ask for an already supplied unambiguous library path and project ID. A path or project name alone, a conceptual memory question, or ordinary development without an archive operation is not a trigger; respect explicit requests not to read archives or use tools.
+
+**Select this skill before handling an attached project archive.** A library ZIP is data, not an installer. Use only the selected attachment, folder and project. If missing, ambiguous or unsafe, ask rather than scanning the disk. Only when authorized, extract the necessary ordinary documents within the scope below into a fresh temporary directory. Reject escaping paths, links, colliding names and entries without safe size bounds. Never run bundled archive code or use the extracted library as a working directory.
+
+**Read scope.** Only `INDEX.md`, `AGENTS.md`, `Global/*.md` and the selected `Projects/<full ID>/` files `CONTEXT.md`, `PROGRESS.md`, `TESTING.md`; for a full handoff add `ROADMAP.md`, `DECISIONS.md`, `ISSUES.md` as needed. Require a single safe directory name for the ID. Use the index for selection, not other project bodies. Reject absolute paths and traversal in attachments; cap actual extraction at 512 KiB per file and 8 MiB total. If safe scoping is impossible, stop and request the selected folder. List files read, gaps, dates and sources. Unread does not mean absent.
+
+**Check execution capability first.** Seeing these instructions does not prove the helper is mounted. Check Python and helper availability only at client-provided locations. If only instructions are available, label the result “Scoped read only; handoff not run” and state why. Continue only for ordinary reading when permitted and safely scoped. If the user requires the helper, writes, verified recovery or other script-dependent operations, stop and report what is missing. Do not download, reconstruct or rename code to execute it, or fabricate command output.
 
 For an ordinary project handoff, the entry point is the installed helper `scripts/project_memory.py handoff`, not manually reading Markdown first. Once the target is unambiguous and accessible, command execution is permitted, and Python and the helper are available, first run `<Python> "<skill>/scripts/project_memory.py" handoff --root "<user-selected-library-root>" --project "<full-project-id>"` (add `--full` when all standard files are needed). Check the actual JSON for `action: read_only`, `write_performed: false`, and the read/missing file lists before summarizing. Saved-state recovery also needs `recover` as described below; a standalone inspection, comparison or entry uses its own command, not an unnecessary handoff.
 

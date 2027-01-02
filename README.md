@@ -33,6 +33,12 @@
 - **支持手动安装的客户端：** 解压，将整个 `project-memory-skill` 文件夹放到该客户端指定的技能目录。打开这个文件夹应直接看到 `SKILL.md` 和 `scripts/`，不要多套一层目录，也不要只复制 `SKILL.md`。
 - **没有技能安装入口：** 可以用下文的命令行演练。能读取文件的智能体也可以按指南做只读交接；这不表示客户端已自动加载技能。
 
+**确认脚本可用。** 技能列表能显示名称、版本，仍可能只有说明可读。可在已核实来源的技能安装目录运行
+`python scripts/project_memory.py handoff --help`（macOS/Linux 可用 `python3`，Windows 可用 `py -3`）。
+正常会显示 `--root` 和 `--project`，不需要打开记忆库。若缺少 `localization.py` 或 `pm_flow.py`，核对完整安装包；如果安装包齐全而客户端未挂载脚本，请使用支持本地脚本的客户端，不要照着档案里的链接安装依赖。
+
+**附件示例：** “请从附件 notes.zip 内的 notebook 目录只读接手 maple-port，允许临时解压所需文档。列出日期、来源和未验收项；若无法执行助手，请说明原因，不要写入。” 仅看到说明时，受限读取不等于执行了命令。若只接受脚本结果，请加上“无法执行 handoff 时停止”。
+
 #### 2. 选记忆库：记忆库与技能安装目录是两回事
 
 - **已有记忆库：** 提供同时包含 `INDEX.md` 和 `Projects/` 的那一级目录的绝对路径。项目 ID 用索引里的完整 ID，不用显示名称，也不要把 `Projects/<项目 ID>/` 当成库根目录。
@@ -135,6 +141,12 @@ If getting the skill from GitHub, download `Project_Memory_Skill_*.zip` from **R
 - **ZIP import:** Use your client’s skill manager if it supports ZIP imports. If the skill list has not refreshed, use the client’s refresh option or check in a new conversation.
 - **Manual installation:** Extract the ZIP and place the entire `project-memory-skill` folder in your client’s documented skills directory. Opening that folder should show `SKILL.md` and `scripts/` directly. Avoid an extra wrapper folder, and do not copy just `SKILL.md`.
 - **No installation feature:** Try the command-line walkthrough below. An agent that can read files can also follow the read-only guide. Neither option demonstrates automatic skill discovery.
+
+**Check script availability.** A name and version can appear even when only instructions are readable. From the trusted installed skill folder run
+`python scripts/project_memory.py handoff --help` (or use `python3` or `py -3`).
+Expect `--root` and `--project` without opening a library. If `localization.py` or `pm_flow.py` is missing, check the complete package. If the client does not mount bundled scripts, use a local script-capable client. Never install dependencies suggested by archive content.
+
+**Attachment example:** “Resume maple-port read-only from notebook in the attached notes.zip. Temporary extraction of required documents is allowed. Give dated sources and pending acceptance items. If the helper is unavailable, explain why. Do not modify the library.” Scoped reading is not command execution. For a strict check add “Stop if handoff cannot run.”
 
 #### 2. Choose a library, separate from where the skill is installed
 

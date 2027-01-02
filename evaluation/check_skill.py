@@ -1,7 +1,43 @@
 """Static inspection of an exact skill ZIP; no extraction or external requests."""
+import ast
 import argparse, hashlib, json, re, zipfile
 from pathlib import Path, PurePosixPath
 from urllib.parse import unquote, urlsplit
+
+def check_helpers(z, root, errors):
+    """Follow known local imports, including deferred imports, without executing."""
+    modules = {"project_memory", "localization", "pm_flow"}
+    pending = ["project_memory"]
+    checked = []
+    while pending:
+        module = pending.pop()
+        if module in checked:
+            continue
+        checked.append(module)
+        filename = "scripts/" + module + ".py"
+        try:
+            info = z.getinfo(root + filename)
+        except KeyError:
+            errors.append("missing " + filename)
+            continue
+        if info.file_size > 1024 * 1024:
+            errors.append("oversized " + filename)
+            continue
+        try:
+            source = z.read(info).decode("utf-8-sig")
+            tree = ast.parse(source, filename)
+            if not tree.body:
+                raise ValueError("empty module")
+        except (SyntaxError, ValueError, RecursionError):
+            errors.append("invalid " + filename)
+            continue
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom) and node.module in modules:
+                pending.append(node.module)
+            elif isinstance(node, ast.Import):
+                pending.extend(a.name for a in node.names if a.name in modules)
+    return sorted(checked)
+
 
 def inspect(path):
     raw=Path(path).read_bytes()
@@ -44,10 +80,11 @@ def inspect(path):
                 refs+=1
                 if resolved not in names and not any(n.startswith(resolved.rstrip("/")+"/") for n in names):
                     warnings.append("unresolved documented link: "+filename.removeprefix(root)+" -> "+target)
-        required=["scripts/project_memory.py","LICENSE"]
+        helpers = check_helpers(z, root, errors)
+        required=["LICENSE"]
         for f in required:
             if root+f not in names:errors.append("missing "+f)
-        return {"evidence_level":"E0","zip_sha256":hashlib.sha256(raw).hexdigest(),"zip_bytes":len(raw),"file_count":sum(not x.endswith("/") for x in names),"description_characters":len(desc.group(1)) if desc else 0,"skill_body_lines":len(content.splitlines()),"relative_links_checked":refs,"external_links_not_opened":external,"errors":errors,"warnings":sorted(set(warnings)),"limitations":"Static structure, not automatically triggered, not a security proof or behavioral score."}
+        return {"evidence_level":"E0","required_python_modules":helpers,"zip_sha256":hashlib.sha256(raw).hexdigest(),"zip_bytes":len(raw),"file_count":sum(not x.endswith("/") for x in names),"description_characters":len(desc.group(1)) if desc else 0,"skill_body_lines":len(content.splitlines()),"relative_links_checked":refs,"external_links_not_opened":external,"errors":errors,"warnings":sorted(set(warnings)),"limitations":"Static structure, not automatically triggered, not a security proof or behavioral score."}
 def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument("skill",type=Path);a=p.parse_args()
     try:r=inspect(a.skill)
